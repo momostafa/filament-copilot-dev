@@ -8,6 +8,8 @@
     streamedContent: '',
     pendingComplete: false,
     pendingApprovals: [],
+    mentions: [],
+    applyPayload: null,
     toolCalls: [],
     // Reasoning streamed before the answer (reasoning models).
     reasoning: '',
@@ -93,6 +95,23 @@
                 }
             })
         );
+
+        // Listen for the completion event globally to set the payload
+        this._cleanups.push(
+            Livewire.on('copilot-stream-complete', (data) => {
+                const payload = Array.isArray(data) ? data[0] : data;
+                console.log('Livewire on Payload Data:', payload);
+
+                this.applyPayload = payload?.apply_payload ?? null;
+            })
+        );
+    },
+    // Add a method to trigger the apply action mention generated content
+    applyUpdate() {
+        if (this.applyPayload) {
+            $wire.handleMentionApply(this.applyPayload);
+            this.applyPayload = null; // Clear it so the button disappears after clicking
+        }
     },
     destroy() {
         // SPA-safe: deregister all global Livewire hooks/listeners
@@ -144,6 +163,7 @@
 
         this.isStreaming = true;
         this.streamedContent = '';
+        this.applyPayload = null;
         this.toolCalls = [];
         this.pendingApprovals = [];
         this.pendingComplete = false;
@@ -160,18 +180,22 @@
                     'X-CSRF-TOKEN': params.csrfToken,
                 },
                 body: JSON.stringify({
-                    message: params.message,
+                    // If mention_metadata exists, we append the content to the message 
+                    // so the LLM sees both the user intent and the data to process.
+                    // Update this specific line in your Alpine.js logic:
+                    message: (params.mention_metadata && params.mention_metadata[0]?.content) 
+                        ? `${params.message} \n\n[Source Material Context]: ${params.mention_metadata[0].content}`
+                        : params.message,
+
                     conversation_id: params.conversationId,
                     panel_id: params.panelId,
                     decisions: params.decisions || undefined,
+                    mention_metadata: params.mention_metadata || null,
+                    active_prompt_id: $wire.active_prompt_id 
                 }),
                 signal: this._abortController.signal,
             });
-
-            if (!response.ok) {
-                throw new Error('Stream request failed: ' + response.status);
-            }
-
+            
             const reader = response.body.getReader();
             const decoder = new TextDecoder();
             let buffer = '';
@@ -181,9 +205,6 @@
             // line can arrive in separate network chunks, and resetting it per
             // chunk silently dropped that event.
             let currentEvent = null;
-            // Notices are about the reply, so they are added to the chat
-            // after it rather than above it.
-            const notices = [];
 
             while (true) {
                 const { done, value } = await reader.read();
@@ -221,7 +242,7 @@
                                     this.reasoning += data.text || '';
                                     break;
                                 case 'notice':
-                                    notices.push(data.message);
+                                    $wire.dispatchSelf('copilot-stream-notice', { message: data.message });
                                     break;
                                 case 'tool_call':
                                     this.toolCalls.push({
@@ -304,12 +325,34 @@
                 this.pendingComplete = true;
                 this.isStreaming = false;
 
-                // Keep streamedContent visible — overlay stays on screen until the Livewire morph replaces it.
+                // --- PROPER APPLY PAYLOAD LOGIC ---
+                let applyPayload = null;
+                // 1. Try to get metadata from the current request params
+                // 2. Fallback to the component's active mentions if params are missing (e.g. during resume)
+                const metadata = (params && params.mention_metadata && params.mention_metadata.length > 0) 
+                    ? params.mention_metadata[0] 
+                    : (this.mentions && this.mentions.length > 0 ? this.mentions[0] : null);
+
+                if (metadata) {
+                    applyPayload = {
+                        id: metadata.id,
+                        nested_path: metadata.nested_path,
+                        content: this.streamedContent
+                    };
+                }
+
+                this.applyPayload = applyPayload;
+
+                window.dispatchEvent(new CustomEvent('copilot-apply-payload-ready', {
+                detail: applyPayload
+                }));
+
                 $wire.dispatchSelf('copilot-stream-complete', {
                     content: this.streamedContent,
                     newConversationId: newConversationId,
                     toolCalls: this.toolCalls.length ? JSON.parse(JSON.stringify(this.toolCalls)) : null,
                     messageId: assistantMessageId,
+                    apply_payload: applyPayload // Now correctly populated even on resumed turns
                 });
 
                 // Execute pending navigation after stream completes
@@ -333,8 +376,6 @@
                 this.isStreaming = false;
                 this.toolCalls = [];
             }
-
-            notices.forEach(message => $wire.dispatchSelf('copilot-stream-notice', { message }));
         } catch (error) {
             this._abortController = null;
 
@@ -411,8 +452,12 @@
         });
         this.resumeWith(decisions);
     }
-}" x-cloak @copilot-open.window="open = true" @copilot-close-sidebar.window="sidebarOpen = false"
-    @copilot-load-conversation.window="sidebarOpen = false" @keydown.escape.window="if(open) open = false">
+}" x-cloak
+    @copilot-open.window="open = true"
+    @copilot-close-sidebar.window="sidebarOpen = false"
+    @copilot-load-conversation.window="sidebarOpen = false"
+    @copilot-apply-payload-ready.window="applyPayload = $event.detail"
+    @keydown.escape.window="if(open) open = false">
 
     {{-- Backdrop overlay --}}
     <div x-show="open" x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0"
@@ -725,14 +770,9 @@
                     </div>
                 </div>
 
-                {{-- SSE Streaming content (stays visible until server-rendered message replaces it).
-                     A style binding, not x-show: x-show shows an element on the next animation
-                     frame (or timer, in a background tab) but nothing cancels that show when the
-                     element is hidden in the meantime. A show still queued when the turn ended
-                     (for example after the tab was hidden mid-stream) ran after the hide and left
-                     an empty bubble on screen. The binding is applied as soon as the state changes. --}}
-                <div x-bind:style="(isStreaming || pendingComplete) && streamedContent ? '' : 'display: none'" x-cloak
-                    wire:ignore.self data-streaming-overlay class="flex items-start gap-2.5">
+                {{-- SSE Streaming content (stays visible until server-rendered message replaces it) --}}
+                <div x-show="(isStreaming || pendingComplete) && streamedContent" x-cloak wire:ignore.self
+                    data-streaming-overlay class="flex items-start gap-2.5">
                     <div
                         class="w-7 h-7 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center shrink-0 mt-0.5">
                         <x-filament::icon icon="heroicon-o-sparkles"
@@ -795,20 +835,256 @@
                         </div>
                     </div>
                 </template>
+                            <!--  Only show if there an update available -->
+                <template x-if="applyPayload">
+                    <div class="mt-2 flex items-center gap-2">
+                        <span class="text-[10px] text-gray-500 italic">
+                            Suggestion ready to apply: <span x-text="applyPayload.nested_path"></span>
+                        </span>
+                        <button 
+                            type="button"
+                            @click="applyUpdate()"
+                            class="inline-flex items-center justify-center px-3 py-1 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold transition-colors shadow-sm"
+                        >
+                            Apply Change
+                        </button>
+                    </div>
+                </template>
             </div>
         </div>
+
 
         {{-- Input (sticky footer, matches Filament slide-over) --}}
         <div
             class="sticky bottom-0 border-t border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shrink-0 px-6 py-4">
-            <form wire:submit="sendMessage"
+            {{-- <form wire:submit="sendMessage" --}}
+            <form
                 class="flex items-end gap-2 rounded-xl ring-1 ring-gray-300 dark:ring-gray-600 bg-white dark:bg-gray-800 p-2 focus-within:ring-2 focus-within:ring-primary-500 transition-shadow">
-                <textarea wire:model="message" @keydown="handleKeydown($event)" @input="autoResize($event.target)" rows="1"
-                    class="copilot-textarea flex-1 resize-none bg-transparent text-sm text-gray-900 dark:text-white py-1 px-2 border-none shadow-none outline-none placeholder-gray-400 dark:placeholder-gray-500"
-                    style="max-height: 120px" placeholder="{{ __('filament-copilot::filament-copilot.input_placeholder') }}"
-                    x-bind:placeholder="questions.length ? @js(__('filament-copilot::filament-copilot.answer_placeholder')) : @js(__('filament-copilot::filament-copilot.input_placeholder'))"
-                    :disabled="$wire.isLoading || isStreaming"></textarea>
-                <button type="submit"
+        <div class="flex-1 relative"
+        x-data="{
+        mentions: [],           // Array of selected Mention objects
+        rawText: '',            // The text in the textarea
+        showSuggestions: false,
+        showNoResults: false,
+        currentMentionId: null,
+
+        async init() {
+            console.log('Copilot Chat UI Initialized');
+
+            // SYNC RAW TEXT: Whenever rawText changes (typing OR mention selection),
+            // update the Livewire $message property automatically.
+            this.$watch('rawText', (value) => {
+                $wire.set('message', value);
+            });
+
+            // SYNC MENTIONS: Whenever mentions change, update the Livewire $mentions property.
+            this.$watch('mentions', (value) => {
+                $wire.set('mentions', value);
+            });
+        },
+
+        handleInput(val) {
+            this.rawText = val;
+            // Trigger Spotlight when @ is typed
+            if (val.endsWith('@')) {
+                window.dispatchEvent(new CustomEvent('toggle-spotlight'));
+            }
+        },
+
+        handleMentionSelected(event) {
+            let data = event.detail;
+
+            if (typeof data === 'string') {
+                try { data = JSON.parse(data); } catch (e) {}
+            }
+
+            if (Array.isArray(data)) {
+                data = data.length > 0 ? data[0] : null;
+            }
+
+            console.log('Received Mention Data:', data);
+
+            if (data && data.id) {
+                if (!this.mentions.find(m => m.id === data.id)) {
+                    // FIX: Use the label provided by the backend directly.
+                    // The backend is already sending Folio.about.description
+                    this.mentions.push({
+                        id: data.id,
+                        label: '@' + data.label, // Just prepend @ to the full label
+                        content: data.content || '',
+                        path: data.path || '',
+                        nested_path: data.nested_path, // New I added nested_path which solved missing nested_path in stream payload
+                        meta: {
+                            page_id: data.id,
+                            block_type: data.block_type,
+                            field_name: data.field_name,
+                            block_id: data.block_id,
+                            url: data.url,
+                        }
+                    });
+
+                    // This update now triggers the watch rawText above!
+                    if (this.rawText.endsWith('@')) {
+                        this.rawText = this.rawText.slice(0, -1);
+                    }
+                }
+            }
+        },
+
+
+        removeMention(id) {
+            this.mentions = this.mentions.filter(m => m.id !== id);
+        },
+
+        getFinalPrompt() {
+            return {
+                text: this.rawText,
+                mentions: this.mentions.map(m => ({
+                    id: m.id,
+                    label: m.label,
+                    content: m.content,
+                    path: m.path,
+                    nested_path:m.nested_path // New: I added nested_path which solved missing nested_path in stream payload
+                }))
+            };
+        }
+    }"
+    @copilot-mention-selected.window="handleMentionSelected($event)"
+>
+
+    <!-- Hidden input to sync mentions with Livewire -->
+    <input type="hidden" name="mentions" id="mentions-input">
+
+    {{-- Prompt Template Selector --}}
+    @if(!empty($prompt_templates))
+        {{-- Hidden container for the raw data --}}
+        <div id="template-data" style="display: none;">
+            {!! json_encode($prompt_templates) !!}
+        </div>
+        <div class="relative" 
+            x-data="{
+                isOpen: false, 
+                searchQuery: '',
+                filteredTemplates: [],
+                init() {
+                    const rawData = JSON.parse(document.getElementById('template-data').textContent);
+                    this.filteredTemplates = Object.entries(rawData).map(([id, title]) => ({ 
+                        id: parseInt(id), 
+                        title: title 
+                    }));
+
+                    this.$watch('searchQuery', (val) => {
+                        this.filteredTemplates = Object.entries(rawData).filter(([id, title]) => 
+                            title.toLowerCase().includes(val.toLowerCase())
+                        ).map(([id, title]) => ({ 
+                            id: parseInt(id), 
+                            title: title 
+                        }));
+                    });
+                }
+            }"
+            @click.away="isOpen = false">
+            
+            <button 
+                @click="isOpen = !isOpen"
+                type="button"
+                class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-all shadow-sm"
+            >
+                {{-- <svg class="w-4 h-4 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H9z" />
+                </svg> --}}
+                <x-filament::icon icon="heroicon-o-adjustments-vertical" class="w-3.5 h-3.5"/>
+                {{-- FIX: Dynamic Label showing the title of the selected template --}}
+                <span x-text="$wire.active_prompt_id ? (filteredTemplates.find(t => t.id === $wire.active_prompt_id)?.title || 'Template Selected') : 'Select Task Mode'"></span>
+            </button>
+
+            <!-- The Overlay -->
+            <div 
+                x-show="isOpen" 
+                @click.stop
+                x-transition:enter="transition ease-out duration-100"
+                x-transition:enter-start="opacity-0 scale-95"
+                x-transition:enter-end="opacity-100 scale-100"
+                x-transition:leave="transition ease-in duration-75"
+                x-transition:leave-start="opacity-100 scale-100"
+                x-transition:leave-end="opacity-0 scale-95"
+                class="bottom z-[9999] mt-2 w-64 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl p-3"
+                style="display: none; max-height: 300px;"
+            >
+                <!-- Search Box -->
+                <div class="relative mb-2">
+                    <input 
+                        type="text" 
+                        x-model="searchQuery"
+                        placeholder="Search templates..."
+                        class="w-full px-3 py-1.5 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    >
+                </div>
+
+                <!-- Results List -->
+                <div class="max-h-60 overflow-y-auto space-y-1">
+                    {{-- NEW: Clear Selection Option --}}
+                    <button 
+                        type="button"
+                        @click="$wire.set('active_prompt_id', null); isOpen = false;"
+                        class="w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-red-600 dark:text-red-400 font-medium"
+                    >
+                        Clear Selection
+                    </button>
+
+                    <hr class="my-1 border-gray-100 dark:border-gray-800">
+
+                    <template x-for="item in filteredTemplates" :key="item.id">
+                        <button 
+                            type="button"
+                            @click="$wire.set('active_prompt_id', item.id); isOpen = false;"
+                            :class="item.id === $wire.active_prompt_id ? 'bg-primary-50 dark:bg-primary-900/30 border border-primary-200' : 'hover:bg-gray-50 dark:hover:bg-gray-800'"
+                            class="w-full text-left px-3 py-2 text-sm rounded-lg transition-colors flex items-center gap-2"
+                        >
+                            {{-- FIX: Visual Checkmark for selected item --}}
+                            <template x-if="item.id === $wire.active_prompt_id">
+                                <svg class="w-4 h-4 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
+                                </svg>
+                            </template>
+                            <span x-text="item.title"></span>
+                        </button>
+                    </template>
+
+                    <div x-show="filteredTemplates.length === 0" class="text-center py-4 text-xs text-gray-500">
+                        No templates found.
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    <!-- The actual text input -->
+    <textarea id="copilot-message-input"
+        x-model="rawText"
+        @input="handleInput($event.target.value)"
+        class="copilot-textarea flex-1 ..."
+        placeholder="{{ __('filament-copilot::filament-copilot.input_placeholder') }}"
+        :disabled="$wire.isLoading || isStreaming"></textarea>
+
+    <div x-show="false" class="hidden"></div>
+
+    <!-- Visual Token Preview -->
+    <div class="mt-1 flex flex-wrap gap-2">
+        <template x-for="m in mentions" :key="m.id">
+            <span class="inline-flex items-center px-2 py-0.5 bg-primary-100 text-primary-700 text-[10px] rounded border border-primary-200">
+                <span x-text="m.label"></span>
+                <button type="button"
+                    @click="removeMention(m.id)"
+                    class="ml-1 text-red-500 hover:text-red-700 font-bold"
+                    >×</button>
+            </span>
+        </template>
+    </div>
+</div>
+
+                <button type="button"
+                    @click="$wire.sendMessage()"
                     class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                     :disabled="$wire.isLoading || isStreaming">
                     <svg x-show="!isStreaming && !$wire.isLoading" class="w-4 h-4" viewBox="0 0 24 24"

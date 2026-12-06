@@ -12,6 +12,14 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Default Provider URL
+    |--------------------------------------------------------------------------
+    */
+
+    'provider_url' => env('FILAMENT_COPILOT_PROVIDER_URL'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Default AI Model
     |--------------------------------------------------------------------------
     */
@@ -22,22 +30,11 @@ return [
     |--------------------------------------------------------------------------
     | Agent Behavior
     |--------------------------------------------------------------------------
-    | An agent class extending CopilotAgent that declares its own #[MaxTokens],
-    | #[Temperature] or #[Timeout] attribute keeps it over the values below.
     */
 
     'agent' => [
-        // Maximum output tokens per model call. Reasoning ("thinking") models
-        // spend their reasoning tokens out of this same budget, so raise it if
-        // answers come back cut off or empty. Null leaves it to the provider.
-        'max_tokens' => 4096,
-
-        // Sampling temperature. Null leaves it to the provider, which is needed
-        // for models that reject a custom temperature.
-        'temperature' => 0.3,
-
         // Seconds the provider may take for one request. Reasoning models
-        // can think for a long time before they answer. Null means 120.
+        // can think for a long time before they answer.
         'timeout' => 120,
     ],
 
@@ -138,10 +135,10 @@ return [
     */
 
     'audit' => [
-        'enabled' => true,
-        'log_messages' => true,
-        'log_tool_calls' => true,
-        'log_record_access' => true,
+        'enabled' => false,
+        'log_messages' => false,
+        'log_tool_calls' => false,
+        'log_record_access' => false,
         'log_navigation' => false,
     ],
 
@@ -163,6 +160,14 @@ return [
     */
 
     'respect_authorization' => true,
+    
+    /*
+    |--------------------------------------------------------------------------
+    | Copilot Dashboard 
+    |--------------------------------------------------------------------------
+    */
+
+    'dashboard_enabled' => false,
 
     /*
     |--------------------------------------------------------------------------
@@ -171,7 +176,7 @@ return [
     */
 
     'management' => [
-        'enabled' => false,
+        'enabled' => true,
         'guard' => null,
     ],
 
@@ -185,7 +190,7 @@ return [
     */
 
     'feedback' => [
-        'enabled' => true,
+        'enabled' => false,
 
         // When true, a thumbs down opens a short form instead of being
         // one click: what went wrong (category), what the answer should
@@ -200,7 +205,13 @@ return [
     |--------------------------------------------------------------------------
     */
 
+    // 'quick_actions' => [
+    //     'Summarize this page' => 'Summarize what this page is about.',
+    //     'List all users'      => 'List all users in the system.',
+    // ],
+
     'quick_actions' => [],
+    
 
     /*
     |--------------------------------------------------------------------------
@@ -208,7 +219,11 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'system_prompt' => null,
+    'system_prompt' => "You are an expert copywriter. Process the provided content according " .
+                        "to the user's instructions, maintaining all factual points. " .
+                        "Provide ONLY the final processed text as your response. " .
+                        "Do not include any introductory remarks, conversational filler " .
+                        "(such as 'Certainly', 'Here is...', etc.), or concluding statements.",
 
     /*
     |--------------------------------------------------------------------------

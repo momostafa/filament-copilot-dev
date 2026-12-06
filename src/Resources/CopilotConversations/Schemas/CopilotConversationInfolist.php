@@ -6,6 +6,7 @@ namespace EslamRedaDiv\FilamentCopilot\Resources\CopilotConversations\Schemas;
 
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 
@@ -16,6 +17,9 @@ class CopilotConversationInfolist
         return $schema
             ->components([
                 Section::make(__('filament-copilot::filament-copilot.conversation_details'))
+                ->columnSpanFull()
+                ->collapsible()
+                ->collapsed()
                     ->schema([
                         TextEntry::make('title')
                             ->label(__('filament-copilot::filament-copilot.title')),
@@ -29,8 +33,10 @@ class CopilotConversationInfolist
                         TextEntry::make('created_at')
                             ->label(__('filament-copilot::filament-copilot.created_at'))
                             ->dateTime(),
-                    ])->columns(3),
+                    ])
+                    ->columns(5),
                 Section::make(__('filament-copilot::filament-copilot.messages'))
+                ->columnSpanFull()
                     ->schema([
                         RepeatableEntry::make('messages')
                             ->schema([
@@ -56,10 +62,33 @@ class CopilotConversationInfolist
                                     ->label(__('filament-copilot::filament-copilot.feedback_category'))
                                     ->badge()
                                     ->visible(fn ($record): bool => $record->feedback !== null),
+                                TextEntry::make('metadata')
+                                ->hidden(),
                                 TextEntry::make('content')
                                     ->label(__('filament-copilot::filament-copilot.content'))
                                     ->markdown()
+                                    ->formatStateUsing(function(Get $get, $state, $record){
+                                        $metadata = $get('metadata');
+
+                                        if (!isset($metadata['source_mentions']) || !is_array($metadata['source_mentions'])) {
+                                            return $state;
+                                        }
+
+                                        $source_mentions = $metadata['source_mentions'][0];
+                                        $source_label = $source_mentions['label'];
+                                        // source_label e.g.  Folio.about.description
+                                        $source_label = str_starts_with($source_label, '@') ? substr($source_label, 1) : $source_label;
+                                        // source_url e.g. /admin/pages/2/edit 
+                                        $source_url = $source_mentions['url'];
+
+                                        $state = $state . "<br>". '<a href="' . $source_url . '" target="_blank" 
+                                        class="inline-flex items-center px-2 py-0.5 bg-primary-100 text-primary-700 text-[10px] rounded border border-primary-200"> Source: ' . $source_label . '</a>';
+
+                                        return $state;
+                                    })
+                                    ->html()
                                     ->columnSpanFull(),
+                                
                                 TextEntry::make('input_tokens')
                                     ->label(__('filament-copilot::filament-copilot.input_tokens'))
                                     ->numeric()

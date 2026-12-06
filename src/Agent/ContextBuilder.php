@@ -54,11 +54,6 @@ class ContextBuilder
         return $this;
     }
 
-    /**
-     * The config `system_prompt` already replaces the base prompt, and the plugin's
-     * getSystemPrompt() falls back to it, so a custom prompt equal to it is not
-     * appended a second time as "Additional Instructions".
-     */
     public function build(): string
     {
         $sections = [];
@@ -69,8 +64,12 @@ class ContextBuilder
         $sections[] = $this->buildPageContext();
         $sections[] = $this->buildWidgetContext();
         $sections[] = $this->buildMemoryContext();
+        
+        // NEW: Inject Mention Context here. 
+        // This ensures the AI sees the specific content being edited.
+        $sections[] = $this->buildMentionContext();
 
-        if ($this->customPrompt && $this->customPrompt !== config('filament-copilot.system_prompt')) {
+        if ($this->customPrompt) {
             $sections[] = "## Additional Instructions\n{$this->customPrompt}";
         }
 
@@ -116,10 +115,6 @@ You have global tools for discovery and execution:
 PROMPT;
     }
 
-    /**
-     * Kept separate from the base prompt so it also applies when an app
-     * replaces the base prompt via `filament-copilot.system_prompt`.
-     */
     protected function buildAskUserGuidance(): string
     {
         if (! config('filament-copilot.ask_user.enabled', true)) {
@@ -171,6 +166,30 @@ PROMPT;
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Caution! Not USED: Uncomplete attempt that needs desicion!
+     * Injects the specific content of a mention into the system prompt.
+     * This ensures that when a user clicks "Apply" or uses a mention, 
+     * the AI sees exactly what it is supposed to be editing.
+     */
+    protected function buildMentionContext(): string
+    {
+        $mention = request()->input('mention_metadata');
+
+        // The payload structure from our verified logs:
+        // "mention_metadata" => [0 => ["meta" => [...], "content" => "..."]]
+        if (!is_array($mention) || !isset($mention[0])) {
+            return '';
+        }
+
+        $data = $mention[0];
+        $content = $data['content'] ?? 'Empty';
+
+        return "\n\n### CONTEXT FOR AI ###\n" .
+               "Current Value: " . $content . "\n" .
+               "Instruction: Process the content based on the user's request while maintaining factual points.\n";
     }
 
 }

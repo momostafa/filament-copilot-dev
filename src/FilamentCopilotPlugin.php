@@ -25,7 +25,7 @@ class FilamentCopilotPlugin implements Plugin
     protected ?string $managementGuard = null;
 
     protected ?string $provider = null;
-
+    
     protected ?string $model = null;
 
     protected ?string $systemPrompt = null;
@@ -45,7 +45,13 @@ class FilamentCopilotPlugin implements Plugin
 
     protected ?bool $rateLimitEnabled = null;
 
+    protected ?bool $auditEnabled = null;
+
+    protected ?bool $dashboardEnabled = null;
+
     protected ?bool $memoryEnabled = null;
+
+    protected ?bool $feedbackEnabled = null;
 
     protected ?int $maxMemoriesPerUser = null;
 
@@ -110,12 +116,13 @@ class FilamentCopilotPlugin implements Plugin
 
         return $this;
     }
+    
 
     public function getProvider(): string
     {
         return $this->provider ?? config('filament-copilot.provider', 'openai');
     }
-
+    
     public function model(string $model): static
     {
         $this->model = $model;
@@ -233,6 +240,18 @@ class FilamentCopilotPlugin implements Plugin
         return $this->monthlyTokenBudget ?? config('filament-copilot.token_budget.monthly_budget');
     }
 
+    public function dashboardEnabled(bool $enabled = true): static
+    {
+        $this->dashboardEnabled = $enabled;
+
+        return $this;
+    }
+
+    public function isDashboardEnabled(): bool
+    {
+        return $this->dashboardEnabled ?? config('filament-copilot.dashboard_enabled', false);
+    }
+
     public function rateLimitEnabled(bool $enabled = true): static
     {
         $this->rateLimitEnabled = $enabled;
@@ -245,6 +264,18 @@ class FilamentCopilotPlugin implements Plugin
         return $this->rateLimitEnabled ?? config('filament-copilot.rate_limits.enabled', false);
     }
 
+    public function auditEnabled(bool $enabled = true): static
+    {
+        $this->auditEnabled = $enabled;
+
+        return $this;
+    }
+
+    public function isAuditEnabled(): bool
+    {
+        return $this->auditEnabled ?? config('filament-copilot.audit.enabled', false);
+    }
+
     public function memoryEnabled(bool $enabled = true): static
     {
         $this->memoryEnabled = $enabled;
@@ -255,6 +286,18 @@ class FilamentCopilotPlugin implements Plugin
     public function isMemoryEnabled(): bool
     {
         return $this->memoryEnabled ?? config('filament-copilot.memory.enabled', true);
+    }
+
+    public function feedbackEnabled(bool $enabled = true): static
+    {
+        $this->feedbackEnabled = $enabled;
+
+        return $this;
+    }
+
+    public function isFeedbackEnabled(): bool
+    {
+        return $this->feedbackEnabled ?? config('filament-copilot.feedback.enabled', true);
     }
 
     public function maxMemoriesPerUser(int $max): static
@@ -286,16 +329,37 @@ class FilamentCopilotPlugin implements Plugin
         if ($this->isManagementEnabled()) {
             $panel->resources([
                 CopilotConversationResource::class,
-                CopilotFeedbackResource::class,
-                CopilotAuditLogResource::class,
-                CopilotRateLimitResource::class,
             ]);
+        }
 
+        
+
+        if ($this->isDashboardEnabled()) {
             $panel->pages([
                 CopilotDashboardPage::class,
             ]);
         }
+
+        if ($this->isRateLimitEnabled()) {
+            $panel->resources([
+                CopilotRateLimitResource::class,
+            ]);
+        }
+
+        if ($this->isFeedbackEnabled()) {
+            $panel->resources([
+                CopilotFeedbackResource::class,
+        ]);
+        }
+
+        if ($this->isAuditEnabled()) {
+            $panel->resources([
+                CopilotAuditLogResource::class,
+        ]);
+        }
+
     }
+    
 
     public function boot(Panel $panel): void
     {

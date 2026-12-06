@@ -21,24 +21,42 @@ use EslamRedaDiv\FilamentCopilot\Tools\AskUserTool;
 use Filament\Facades\Filament;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
-use Laravel\Ai\Responses\Data\FinishReason;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use App\Models\Page;
+use App\Models\User;
+use App\Models\Email;
 
 class StreamController
 {
     public function stream(Request $request): StreamedResponse
     {
-        $request->validate([
+
+    try {
+        $validatedData = $request->validate([
             'message' => ['nullable', 'string', 'max:10000', 'required_without:decisions', 'prohibits:decisions'],
             'decisions' => ['nullable', 'array', 'required_without:message', 'prohibits:message'],
             'decisions.*.action' => ['required_with:decisions', 'in:approve,reject,answer'],
             'decisions.*.result' => ['nullable', 'string'],
-            // The user's reply to an ask_user question.
             'decisions.*.answer' => ['nullable', 'string', 'max:10000', 'required_if:decisions.*.action,answer'],
             'conversation_id' => ['nullable', 'string'],
             'panel_id' => ['required', 'string'],
+            'suggestions' => ['nullable', 'array'],
+            'mention_metadata' => ['nullable', 'array'],
+            'active_prompt_id' => ['nullable', 'integer'], // Ensure this is integer
         ]);
+    } catch (\Illuminate\Validation\ValidationException $e) {
+        // This captures the validation error and logs it specifically.
+        \Log::error('Validation Failed on Stream:', $e->errors());
+        
+        // Instead of redirecting, we return a 422 Unprocessable Entity response
+        // This will show you the actual errors in your browser's Network tab.
+        return response()->json([
+            'message' => 'Validation failed',
+            'errors' => $e->errors()
+        ], 422);
+    }
 
         $panelId = $request->input('panel_id');
 
@@ -66,6 +84,8 @@ class StreamController
         $content = $request->input('message');
         $decisions = $request->input('decisions');
         $conversationId = $request->input('conversation_id');
+        $mentionMetadata = $request->input('mention_metadata', []);
+        $activePromptId = $request->input('active_prompt_id');
 
         /** @var RateLimitService $rateLimitService */
         $rateLimitService = app(RateLimitService::class);
@@ -101,9 +121,54 @@ class StreamController
         $pausedTurnMessage = null;
         $pendingArguments = [];
 
+       // \Log::info('Stream hit', [$content]);
+
         if ($content !== null) {
-            $userMessage = $conversationManager->addUserMessage($conversation, $content);
-            event(new CopilotMessageSent($conversation, $content, $panelId));
+
+            // Parse the message to separate Instruction from Content
+            $cleanInstruction = $content;
+            $sourceContent = null;
+
+            $sourceMentions = [];
+            if (!empty($mentionMetadata)) {
+                foreach ($mentionMetadata as $metadata) {
+                    if (isset($metadata['label'])) {
+                        $url = $metadata['meta']['url'] ?? '';
+                        
+                        // Strip the domain to keep only the path (e.g., /admin/pages/2/edit)
+                        // This ensures links don't break if the base domain changes.
+                        $path = parse_url($url, PHP_URL_PATH);
+                        $strippedUrl = $path ?: $url; // Fallback to original if no path is parsed
+
+                        $sourceMentions[] = [
+                            'label' => $metadata['label'],
+                            'url'   => $strippedUrl,
+                        ];
+                    }
+                }
+            }
+
+            if (str_contains($content, '[Source Material Context]:')) {
+                $parts = explode('[Source Material Context]:', $content, 2);
+                $cleanInstruction = trim($parts[0]); // "Please rewrite in a technical tone"
+                $sourceContent = trim($parts[1]);    // The actual content
+            } 
+
+            // Pass the sourceContent AND the mention labels into the metadata
+            // Pass the sourceContent into the metadata so it's preserved for Multi-Turn
+            $userMessage = $conversationManager->addUserMessage(
+                $conversation, 
+                $cleanInstruction, 
+                null,              
+                null,              
+                [
+                    'source_material' => $sourceContent,
+                    'source_mentions' => $sourceMentions // New: Store labels for history UI
+                ]
+            );
+
+            event(new CopilotMessageSent($conversation, $cleanInstruction, $panelId));
+
         } elseif (! ($conversation->metadata['ai_conversation_id'] ?? null)) {
             return $this->sseResponse(function () {
                 $this->sendSseEvent('error', ['message' => __('filament-copilot::filament-copilot.conversation_cannot_be_resumed')]);
@@ -134,7 +199,7 @@ class StreamController
             }
         }
 
-        return $this->sseResponse(function () use ($conversation, $conversationManager, $user, $panelId, $tenant, $rateLimitService, $plugin, $userMessage, $pausedTurnMessage, $pendingArguments, $content, $decisions) {
+        return $this->sseResponse(function () use ($activePromptId, $mentionMetadata, $conversation, $conversationManager, $user, $panelId, $tenant, $rateLimitService, $plugin, $userMessage, $pausedTurnMessage, $pendingArguments, $content, $decisions) {
             $this->sendSseEvent('conversation', ['id' => $conversation->id]);
 
             try {
@@ -146,11 +211,28 @@ class StreamController
 
                 $sdkConversationId = $conversation->metadata['ai_conversation_id'] ?? null;
 
+                $systemPrompt = $plugin->getSystemPrompt();
+
+                if ($activePromptId) {
+                /** @var PromptTemplateService $templateService */
+                $templateService = app(\EslamRedaDiv\FilamentCopilot\Services\PromptTemplateService::class);
+                // Fetch Template prompt & model settings from prompt builder template
+                $templateSettings = $templateService->getPromptSettings($activePromptId);
+                $systemPrompt = $templateSettings['system_prompt'];
+                $modelSettings = $templateSettings['model_settings'];
+                }
+
+                // Configure the agent with context-aware tools and prompts
                 $agent->forPanel($panelId)
                     ->forTenant($tenant)
                     ->withTools($toolRegistry->buildTools($panelId, $user, $tenant, $conversation->id))
-                    ->withSystemPrompt($plugin->getSystemPrompt());
+                    ->withSystemPrompt($systemPrompt);
 
+                // Inject modelSettings if provided 
+                if ($activePromptId) {
+                    $agent->withModelSettings($modelSettings);
+                }
+                
                 if ($sdkConversationId) {
                     $agent->continue($sdkConversationId, as: $user);
                 } else {
@@ -163,13 +245,11 @@ class StreamController
                 // Send start event
                 $this->sendSseEvent('start', []);
 
+                // Determine the prompt (Decisions vs Raw Message)
                 $prompt = $decisions
                     ? \Laravel\Ai\Approvals\Decisions::from(collect($decisions)->map(
                         fn (array $decision, int|string $id) => match ($decision['action'] ?? null) {
                             'approve' => \Laravel\Ai\Approvals\Decision::approve(),
-                            // Run ask_user with the answer added to the
-                            // arguments the model sent (taken from the stored
-                            // pause, not from the browser).
                             'answer' => \Laravel\Ai\Approvals\Decision::edit(array_merge(
                                 $pendingArguments[$id] ?? [],
                                 ['answer' => (string) ($decision['answer'] ?? '')],
@@ -184,6 +264,7 @@ class StreamController
                     provider: $provider,
                     model: $model,
                 );
+
                 $sdkConversationId = null;
                 $streamResponse->then(function ($response) use (&$sdkConversationId): void {
                     $sdkConversationId = $response->conversationId;
@@ -191,7 +272,6 @@ class StreamController
 
                 $responseText = '';
                 $usage = null;
-                $finishReason = null;
                 $shouldLogToolCalls = config('filament-copilot.audit.enabled', true)
                     && config('filament-copilot.audit.log_tool_calls', true);
 
@@ -393,9 +473,6 @@ class StreamController
                         $this->sendSseEvent('tool_approval_request', ['approvals' => $pendingApprovals]);
                     } elseif ($event instanceof \Laravel\Ai\Streaming\Events\StreamEnd) {
                         $usage = $event->usage;
-                        // The last one wins: it carries the reason the run as
-                        // a whole stopped, not that of an earlier step.
-                        $finishReason = $event->reason;
                     }
                 }
 
@@ -414,26 +491,15 @@ class StreamController
                     ]);
                 }
 
-                // A reply that ran out of output tokens stops mid-sentence (or,
-                // for a reasoning model that spent the budget thinking, is
-                // empty). A paused turn isn't cut off, whatever its reason.
-                $wasTruncated = $finishReason === FinishReason::Length->value && $pendingApprovals === [];
-
                 // Store the complete message. A turn that paused for approval
                 // keeps its pending approvals on the message, so reopening the
                 // conversation can show the approval card again and resume it.
-                // The finish reason lets a reload show the truncation notice.
-                $metadata = array_filter([
-                    'pending_approvals' => $pendingApprovals,
-                    'finish_reason' => $finishReason,
-                ], fn ($value) => $value !== null && $value !== []);
-
                 $assistantMessage = $conversationManager->addAssistantMessage(
                     conversation: $conversation,
                     content: $responseText,
                     inputTokens: TokenUsage::input($usage),
                     outputTokens: TokenUsage::output($usage),
-                    metadata: $metadata !== [] ? $metadata : null,
+                    metadata: $pendingApprovals !== [] ? ['pending_approvals' => $pendingApprovals] : null,
                 );
 
                 // Record token usage
@@ -464,13 +530,8 @@ class StreamController
 
                 // Some models (reasoning models especially) can end a turn
                 // without writing anything. Say so, rather than leaving the
-                // user staring at their own message. Running out of tokens is
-                // the more useful explanation when that is what happened.
-                if ($wasTruncated) {
-                    $this->sendSseEvent('notice', [
-                        'message' => __('filament-copilot::filament-copilot.response_truncated'),
-                    ]);
-                } elseif (trim($responseText) === '' && ! $sawToolActivity && $pendingApprovals === []) {
+                // user staring at their own message.
+                if (trim($responseText) === '' && ! $sawToolActivity && $pendingApprovals === []) {
                     $this->sendSseEvent('notice', [
                         'message' => __('filament-copilot::filament-copilot.empty_response'),
                     ]);

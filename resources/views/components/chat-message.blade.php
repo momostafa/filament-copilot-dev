@@ -6,11 +6,61 @@
     $isToolCall = ($msg['role'] ?? '') === 'tool_call';
     $isToolResult = ($msg['role'] ?? '') === 'tool_result';
 @endphp
-
 @if ($isUser)
     <div class="flex items-start gap-2.5 justify-end">
-        <div class="min-w-0 max-w-[85%] rounded-2xl rounded-tr-md px-3.5 py-2.5 bg-primary-600 text-white">
+        <div x-data="{ 
+            copied: false, 
+            copy(text) { 
+                navigator.clipboard.writeText(text); 
+                this.copied = true; 
+                setTimeout(() => this.copied = false, 2000); 
+            } 
+        }" class="min-w-0 max-w-[85%] rounded-2xl rounded-tr-md px-3.5 py-2.5 bg-primary-600 text-white">
             <p class="text-sm whitespace-pre-wrap wrap-break-word leading-relaxed">{{ $msg['content'] }}</p>
+            
+            {{-- Source Reference Section --}}
+            @php
+                $metadata = $msg['metadata'] ?? [];
+                if (is_string($metadata)) {
+                    $metadata = json_decode($metadata, true) ?? [];
+                }
+                $sourceMentions = $metadata['source_mentions'] ?? [];
+            @endphp
+
+            @if(!empty($sourceMentions) && is_array($sourceMentions))
+                <div class="mt-2 flex flex-wrap gap-1.5">
+                    @foreach($sourceMentions as $mention)
+                        @php
+                            // Handle both string and array/object formats for backward compatibility
+                            $url = $mention['url'] ?? '';
+                            $mention = $mention['label'] ?? ($mention[0] ?? '');
+                            $mention = str_starts_with($mention, '@') ? substr($mention, 1) : $mention;
+                        @endphp
+                        @if($url)
+                            <x-filament::link :href="$url" target="_blank" class="inline-flex items-center px-2 py-0.5 bg-primary-100 text-primary-700 text-[10px] rounded border border-primary-200">
+                                Source: {{ $mention }}
+                            </x-filament::link>
+                        @else
+                            <span class="inline-flex items-center px-2 py-0.5 bg-primary-100 text-primary-700 text-[10px] rounded border border-primary-200">
+                                Source: {{ $mention }}
+                            </span>
+                        @endif
+                    @endforeach
+                </div>
+            @endif
+
+            {{-- Footer Row for Copy Button --}}
+            <div class="flex justify-end mt-3">
+                <button 
+                    @click="copy('{{ addslashes($msg['content']) }}')"
+                    class="p-1 rounded-full bg-white text-primary-600 border border-gray-200 shadow-sm hover:bg-gray-50 transition-all"
+                    title="Copy message"
+                >
+                    <x-filament::icon icon="heroicon-o-clipboard" class="w-3.5 h-3.5" x-show="!copied" />
+                    <x-filament::icon icon="heroicon-o-check" class="w-3.5 h-3.5 text-success-600" x-show="copied" />
+
+                </button>
+            </div>
         </div>
         <div class="w-7 h-7 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center shrink-0 mt-0.5">
             <x-filament::icon icon="heroicon-o-user" class="w-4 h-4 text-gray-600 dark:text-gray-300" />
@@ -119,19 +169,32 @@
             class="w-7 h-7 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center shrink-0 mt-0.5">
             <x-filament::icon icon="heroicon-o-sparkles" class="w-4 h-4 text-primary-600 dark:text-primary-400" />
         </div>
-        <div
-            class="min-w-0 max-w-[85%] rounded-2xl rounded-tl-md px-3.5 py-2.5 bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100">
+        <div x-data="{ 
+            copied: false, 
+            copy(text) { 
+                navigator.clipboard.writeText(text); 
+                this.copied = true; 
+                setTimeout(() => this.copied = false, 2000); 
+            } 
+        }" class="min-w-0 max-w-[85%] rounded-2xl rounded-tl-md px-3.5 py-2.5 bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 relative">
             <div
                 class="text-sm leading-relaxed prose prose-sm dark:prose-invert max-w-none wrap-break-word [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-                {{-- html_input=escape (the default) stops raw HTML/JS in model output
-                     from executing in the panel: league/commonmark otherwise defaults
-                     to html_input=ALLOW, so a prompt-injected <script> or event handler
-                     in the assistant's reply would render live. See
-                     config('filament-copilot.chat.html_input') for the opt-out. --}}
                 {!! \Illuminate\Support\Str::markdown($content, [
                     'html_input' => config('filament-copilot.chat.html_input', 'escape'),
                     'allow_unsafe_links' => false,
                 ]) !!}
+            </div>
+
+            {{-- Footer Row for Copy Button --}}
+            <div class="flex justify-end mt-3">
+                <button 
+                    @click="copy('{{ addslashes($msg['content']) }}')"
+                    class="p-1 rounded-full bg-white text-gray-600 border border-gray-200 shadow-sm hover:bg-gray-50 transition-all"
+                    title="Copy message"
+                >
+                <x-filament::icon icon="heroicon-o-clipboard" class="w-4 h-4" x-show="!copied" />
+                <x-filament::icon icon="heroicon-o-check" class="w-4 h-4 text-success-600" x-show="copied" />
+                </button>
             </div>
         </div>
         @if ($showFeedback)
