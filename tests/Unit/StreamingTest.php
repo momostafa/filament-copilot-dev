@@ -11,5 +11,3 @@ it('StreamController has stream method', function () {
 
     expect(method_exists($controller, 'stream'))->toBeTrue();
 });
-
-

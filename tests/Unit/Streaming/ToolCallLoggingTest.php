@@ -9,10 +9,9 @@ use EslamRedaDiv\FilamentCopilot\Models\CopilotToolCall;
 use EslamRedaDiv\FilamentCopilot\Services\ToolRegistry;
 use Filament\Facades\Filament;
 use Illuminate\Http\Request;
-use Laravel\Ai\Responses\Data\ToolCall as ToolCallData;
 use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\ToolCall as ToolCallData;
 use Laravel\Ai\Responses\Data\ToolResult as ToolResultData;
-use Laravel\Ai\Responses\Data\Usage;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Streaming\Events\StreamEnd;
 use Laravel\Ai\Streaming\Events\TextDelta;
@@ -156,11 +155,11 @@ it('persists streamed tool calls and marks successful calls as executed', functi
     $user = createTestUser();
     swapFilamentForToolCallLoggingTest($user, new ToolCallLoggingPanelStub('admin'));
 
-    $toolRegistry = \Mockery::mock(ToolRegistry::class);
+    $toolRegistry = Mockery::mock(ToolRegistry::class);
     $toolRegistry->shouldReceive('buildTools')->andReturn([]);
     app()->instance(ToolRegistry::class, $toolRegistry);
 
-    $agent = \Mockery::mock(CopilotAgent::class);
+    $agent = Mockery::mock(CopilotAgent::class);
     $agent->shouldReceive('forPanel')->andReturnSelf();
     $agent->shouldReceive('forUser')->andReturnSelf();
     $agent->shouldReceive('forTenant')->andReturnSelf();
@@ -189,11 +188,11 @@ it('persists failed streamed tool calls with failed status', function () {
     $user = createTestUser();
     swapFilamentForToolCallLoggingTest($user, new ToolCallLoggingPanelStub('admin'));
 
-    $toolRegistry = \Mockery::mock(ToolRegistry::class);
+    $toolRegistry = Mockery::mock(ToolRegistry::class);
     $toolRegistry->shouldReceive('buildTools')->andReturn([]);
     app()->instance(ToolRegistry::class, $toolRegistry);
 
-    $agent = \Mockery::mock(CopilotAgent::class);
+    $agent = Mockery::mock(CopilotAgent::class);
     $agent->shouldReceive('forPanel')->andReturnSelf();
     $agent->shouldReceive('forUser')->andReturnSelf();
     $agent->shouldReceive('forTenant')->andReturnSelf();

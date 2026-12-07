@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace EslamRedaDiv\FilamentCopilot\Http\Controllers;
 
+use App\Models\User;
 use EslamRedaDiv\FilamentCopilot\Agent\CopilotAgent;
+use EslamRedaDiv\FilamentCopilot\Enums\MessageRole;
 use EslamRedaDiv\FilamentCopilot\Enums\ToolCallStatus;
 use EslamRedaDiv\FilamentCopilot\Events\CopilotMessageSent;
 use EslamRedaDiv\FilamentCopilot\Events\CopilotResponseReceived;
@@ -21,42 +23,50 @@ use EslamRedaDiv\FilamentCopilot\Tools\AskUserTool;
 use Filament\Facades\Filament;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Laravel\Ai\Approvals\Decision;
+use Laravel\Ai\Approvals\Decisions;
+use Laravel\Ai\Exceptions\NoSuchToolException;
+use Laravel\Ai\Streaming\Events\ReasoningDelta;
+use Laravel\Ai\Streaming\Events\StreamEnd;
+use Laravel\Ai\Streaming\Events\TextDelta;
+use Laravel\Ai\Streaming\Events\ToolCall;
+use Laravel\Ai\Streaming\Events\ToolResult;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use App\Models\Page;
-use App\Models\User;
-use App\Models\Email;
 
 class StreamController
 {
     public function stream(Request $request): StreamedResponse
     {
 
-    try {
-        $validatedData = $request->validate([
-            'message' => ['nullable', 'string', 'max:10000', 'required_without:decisions', 'prohibits:decisions'],
-            'decisions' => ['nullable', 'array', 'required_without:message', 'prohibits:message'],
-            'decisions.*.action' => ['required_with:decisions', 'in:approve,reject,answer'],
-            'decisions.*.result' => ['nullable', 'string'],
-            'decisions.*.answer' => ['nullable', 'string', 'max:10000', 'required_if:decisions.*.action,answer'],
-            'conversation_id' => ['nullable', 'string'],
-            'panel_id' => ['required', 'string'],
-            'suggestions' => ['nullable', 'array'],
-            'mention_metadata' => ['nullable', 'array'],
-            'active_prompt_id' => ['nullable', 'integer'], // Ensure this is integer
-        ]);
-    } catch (\Illuminate\Validation\ValidationException $e) {
-        // This captures the validation error and logs it specifically.
-        \Log::error('Validation Failed on Stream:', $e->errors());
-        
-        // Instead of redirecting, we return a 422 Unprocessable Entity response
-        // This will show you the actual errors in your browser's Network tab.
-        return response()->json([
-            'message' => 'Validation failed',
-            'errors' => $e->errors()
-        ], 422);
-    }
+        // Only if we need to debug the stream Request
+        // \Log::info('Debug: StreamController Request', [$request]);
+
+        try {
+            $validatedData = $request->validate([
+                'message' => ['nullable', 'string', 'max:10000', 'required_without:decisions', 'prohibits:decisions'],
+                'decisions' => ['nullable', 'array', 'required_without:message', 'prohibits:message'],
+                'decisions.*.action' => ['required_with:decisions', 'in:approve,reject,answer'],
+                'decisions.*.result' => ['nullable', 'string'],
+                'decisions.*.answer' => ['nullable', 'string', 'max:10000', 'required_if:decisions.*.action,answer'],
+                'conversation_id' => ['nullable', 'string'],
+                'panel_id' => ['required', 'string'],
+                'suggestions' => ['nullable', 'array'],
+                'mention_metadata' => ['nullable', 'array'],
+                'active_prompt_id' => ['nullable', 'integer'], // Ensure this is integer
+            ]);
+        } catch (ValidationException $e) {
+            // This captures the validation error and logs it specifically.
+            \Log::error('Validation Failed on Stream:', $e->errors());
+
+            // Instead of redirecting, we return a 422 Unprocessable Entity response
+            // This will show you the actual errors in your browser's Network tab.
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => $e->errors(),
+            ], 422);
+        }
 
         $panelId = $request->input('panel_id');
 
@@ -121,8 +131,6 @@ class StreamController
         $pausedTurnMessage = null;
         $pendingArguments = [];
 
-       // \Log::info('Stream hit', [$content]);
-
         if ($content !== null) {
 
             // Parse the message to separate Instruction from Content
@@ -130,11 +138,11 @@ class StreamController
             $sourceContent = null;
 
             $sourceMentions = [];
-            if (!empty($mentionMetadata)) {
+            if (! empty($mentionMetadata)) {
                 foreach ($mentionMetadata as $metadata) {
                     if (isset($metadata['label'])) {
                         $url = $metadata['meta']['url'] ?? '';
-                        
+
                         // Strip the domain to keep only the path (e.g., /admin/pages/2/edit)
                         // This ensures links don't break if the base domain changes.
                         $path = parse_url($url, PHP_URL_PATH);
@@ -142,7 +150,7 @@ class StreamController
 
                         $sourceMentions[] = [
                             'label' => $metadata['label'],
-                            'url'   => $strippedUrl,
+                            'url' => $strippedUrl,
                         ];
                     }
                 }
@@ -152,18 +160,18 @@ class StreamController
                 $parts = explode('[Source Material Context]:', $content, 2);
                 $cleanInstruction = trim($parts[0]); // "Please rewrite in a technical tone"
                 $sourceContent = trim($parts[1]);    // The actual content
-            } 
+            }
 
             // Pass the sourceContent AND the mention labels into the metadata
             // Pass the sourceContent into the metadata so it's preserved for Multi-Turn
             $userMessage = $conversationManager->addUserMessage(
-                $conversation, 
-                $cleanInstruction, 
-                null,              
-                null,              
+                $conversation,
+                $cleanInstruction,
+                null,
+                null,
                 [
                     'source_material' => $sourceContent,
-                    'source_mentions' => $sourceMentions // New: Store labels for history UI
+                    'source_mentions' => $sourceMentions, // New: Store labels for history UI
                 ]
             );
 
@@ -180,7 +188,7 @@ class StreamController
             // question an answer belongs to) are only pending while the
             // paused assistant message is still the newest one.
             $pausedTurnMessage = $conversation->messages()
-                ->where('role', \EslamRedaDiv\FilamentCopilot\Enums\MessageRole::User)
+                ->where('role', MessageRole::User)
                 ->orderByDesc('created_at')
                 ->orderByDesc('id')
                 ->first();
@@ -199,7 +207,7 @@ class StreamController
             }
         }
 
-        return $this->sseResponse(function () use ($activePromptId, $mentionMetadata, $conversation, $conversationManager, $user, $panelId, $tenant, $rateLimitService, $plugin, $userMessage, $pausedTurnMessage, $pendingArguments, $content, $decisions) {
+        return $this->sseResponse(function () use ($activePromptId, $conversation, $conversationManager, $user, $panelId, $tenant, $rateLimitService, $plugin, $userMessage, $pausedTurnMessage, $pendingArguments, $content, $decisions) {
             $this->sendSseEvent('conversation', ['id' => $conversation->id]);
 
             try {
@@ -214,12 +222,12 @@ class StreamController
                 $systemPrompt = $plugin->getSystemPrompt();
 
                 if ($activePromptId) {
-                /** @var PromptTemplateService $templateService */
-                $templateService = app(\EslamRedaDiv\FilamentCopilot\Services\PromptTemplateService::class);
-                // Fetch Template prompt & model settings from prompt builder template
-                $templateSettings = $templateService->getPromptSettings($activePromptId);
-                $systemPrompt = $templateSettings['system_prompt'];
-                $modelSettings = $templateSettings['model_settings'];
+                    /** @var PromptTemplateService $templateService */
+                    $templateService = app(\EslamRedaDiv\FilamentCopilot\Services\PromptTemplateService::class);
+                    // Fetch Template prompt & model settings from prompt builder template
+                    $templateSettings = $templateService->getPromptSettings($activePromptId);
+                    $systemPrompt = $templateSettings['system_prompt'];
+                    $modelSettings = $templateSettings['model_settings'];
                 }
 
                 // Configure the agent with context-aware tools and prompts
@@ -228,11 +236,11 @@ class StreamController
                     ->withTools($toolRegistry->buildTools($panelId, $user, $tenant, $conversation->id))
                     ->withSystemPrompt($systemPrompt);
 
-                // Inject modelSettings if provided 
+                // Inject modelSettings if provided
                 if ($activePromptId) {
                     $agent->withModelSettings($modelSettings);
                 }
-                
+
                 if ($sdkConversationId) {
                     $agent->continue($sdkConversationId, as: $user);
                 } else {
@@ -247,14 +255,14 @@ class StreamController
 
                 // Determine the prompt (Decisions vs Raw Message)
                 $prompt = $decisions
-                    ? \Laravel\Ai\Approvals\Decisions::from(collect($decisions)->map(
+                    ? Decisions::from(collect($decisions)->map(
                         fn (array $decision, int|string $id) => match ($decision['action'] ?? null) {
-                            'approve' => \Laravel\Ai\Approvals\Decision::approve(),
-                            'answer' => \Laravel\Ai\Approvals\Decision::edit(array_merge(
+                            'approve' => Decision::approve(),
+                            'answer' => Decision::edit(array_merge(
                                 $pendingArguments[$id] ?? [],
                                 ['answer' => (string) ($decision['answer'] ?? '')],
                             )),
-                            default => \Laravel\Ai\Approvals\Decision::reject($decision['result'] ?? null),
+                            default => Decision::reject($decision['result'] ?? null),
                         }
                     )->all())
                     : $content;
@@ -314,11 +322,11 @@ class StreamController
                     // laravel/ai 1.x streams a sub-agent's progress as
                     // preliminary results before the tool's final one; only
                     // the final result is shown and logged.
-                    if ($event instanceof \Laravel\Ai\Streaming\Events\ToolResult && ($event->preliminary ?? false)) {
+                    if ($event instanceof ToolResult && ($event->preliminary ?? false)) {
                         continue;
                     }
 
-                    if ($event instanceof \Laravel\Ai\Streaming\Events\TextDelta) {
+                    if ($event instanceof TextDelta) {
                         $delta = $event->delta;
 
                         // Each agent step streams its own text. Appended back to
@@ -334,14 +342,14 @@ class StreamController
 
                         $responseText .= $delta;
                         $this->sendSseEvent('chunk', ['text' => $delta]);
-                    } elseif ($event instanceof \Laravel\Ai\Streaming\Events\ReasoningDelta) {
+                    } elseif ($event instanceof ReasoningDelta) {
                         // Reasoning models can think for a long while before
                         // the first word of the answer. Surface that, so the
                         // chat shows progress instead of looking frozen.
                         $this->sendSseEvent('reasoning', [
                             'text' => config('filament-copilot.chat.stream_reasoning', true) ? $event->delta : '',
                         ]);
-                    } elseif ($event instanceof \Laravel\Ai\Streaming\Events\ToolCall) {
+                    } elseif ($event instanceof ToolCall) {
                         $atStepBoundary = true;
                         $sawToolActivity = true;
 
@@ -361,7 +369,7 @@ class StreamController
                                 'status' => ToolCallStatus::Pending,
                             ]);
                         }
-                    } elseif ($event instanceof \Laravel\Ai\Streaming\Events\ToolResult) {
+                    } elseif ($event instanceof ToolResult) {
                         $atStepBoundary = true;
                         $sawToolActivity = true;
                         $rawResult = is_string($event->toolResult->result) ? $event->toolResult->result : json_encode($event->toolResult->result);
@@ -471,7 +479,7 @@ class StreamController
                         }
 
                         $this->sendSseEvent('tool_approval_request', ['approvals' => $pendingApprovals]);
-                    } elseif ($event instanceof \Laravel\Ai\Streaming\Events\StreamEnd) {
+                    } elseif ($event instanceof StreamEnd) {
                         $usage = $event->usage;
                     }
                 }
@@ -561,7 +569,7 @@ class StreamController
                         // The model called a tool that doesn't exist — often a
                         // native "question" tool from the harness it was trained
                         // in. The tool name is safe to show, and actionable.
-                        $e instanceof \Laravel\Ai\Exceptions\NoSuchToolException => __('filament-copilot::filament-copilot.unknown_tool', [
+                        $e instanceof NoSuchToolException => __('filament-copilot::filament-copilot.unknown_tool', [
                             'tool' => $e->toolName,
                             'ref' => $ref,
                         ]),

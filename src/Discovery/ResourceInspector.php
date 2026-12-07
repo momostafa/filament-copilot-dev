@@ -7,6 +7,7 @@ namespace EslamRedaDiv\FilamentCopilot\Discovery;
 use EslamRedaDiv\FilamentCopilot\Contracts\CopilotResource;
 use EslamRedaDiv\FilamentCopilot\FilamentCopilotPlugin;
 use Filament\Facades\Filament;
+use Filament\Resources\Resource;
 
 class ResourceInspector
 {
@@ -88,10 +89,10 @@ class ResourceInspector
         $lines = ['## Available Resources'];
 
         foreach ($resources as $resource) {
-            $line = '- ' . $resource['plural_label'] . ' (' . $resource['resource'] . ')';
+            $line = '- '.$resource['plural_label'].' ('.$resource['resource'].')';
 
             if (! empty($resource['copilot_description'])) {
-                $line .= ': ' . $resource['copilot_description'];
+                $line .= ': '.$resource['copilot_description'];
             }
 
             if ($resource['has_tools']) {

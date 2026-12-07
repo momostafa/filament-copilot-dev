@@ -45,24 +45,24 @@ class GetToolsTool extends BaseTool
         }
 
         if (! $this->isSourceAuthorized($sourceClass)) {
-            return "Access denied: you do not have permission to access '" . class_basename($sourceClass) . "'.";
+            return "Access denied: you do not have permission to access '".class_basename($sourceClass)."'.";
         }
 
         try {
             $tools = $sourceClass::copilotTools();
         } catch (\Throwable $e) {
-            return "Failed to get tools from '{$sourceClass}': " . $e->getMessage();
+            return "Failed to get tools from '{$sourceClass}': ".$e->getMessage();
         }
 
         if (empty($tools)) {
-            return "No copilot tools available for '" . class_basename($sourceClass) . "'.";
+            return "No copilot tools available for '".class_basename($sourceClass)."'.";
         }
 
-        $lines = ['Tools for ' . class_basename($sourceClass) . ':', ''];
+        $lines = ['Tools for '.class_basename($sourceClass).':', ''];
 
         foreach ($tools as $tool) {
-            $lines[] = '## ' . get_class($tool);
-            $lines[] = 'Description: ' . $tool->description();
+            $lines[] = '## '.get_class($tool);
+            $lines[] = 'Description: '.$tool->description();
 
             try {
                 $factory = new JsonSchemaTypeFactory;

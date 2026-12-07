@@ -14,6 +14,7 @@ use EslamRedaDiv\FilamentCopilot\Services\ExportService;
 use EslamRedaDiv\FilamentCopilot\Services\RateLimitService;
 use Filament\Facades\Filament;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 function mockFilamentContext($user, string $panelId = 'admin', $tenant = null): void
 {
@@ -95,7 +96,7 @@ it('prevents stream writes to another users conversation', function () {
 
     $response = app(StreamController::class)->stream($request);
 
-    expect($response)->toBeInstanceOf(\Symfony\Component\HttpFoundation\StreamedResponse::class)
+    expect($response)->toBeInstanceOf(StreamedResponse::class)
         ->and(CopilotMessage::query()->where('conversation_id', $victimConversation->id)->count())->toBe(0);
 });
 

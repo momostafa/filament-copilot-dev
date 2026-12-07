@@ -160,10 +160,10 @@ return [
     */
 
     'respect_authorization' => true,
-    
+
     /*
     |--------------------------------------------------------------------------
-    | Copilot Dashboard 
+    | Copilot Dashboard
     |--------------------------------------------------------------------------
     */
 
@@ -205,13 +205,7 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    // 'quick_actions' => [
-    //     'Summarize this page' => 'Summarize what this page is about.',
-    //     'List all users'      => 'List all users in the system.',
-    // ],
-
     'quick_actions' => [],
-    
 
     /*
     |--------------------------------------------------------------------------
@@ -219,10 +213,10 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'system_prompt' => "You are an expert copywriter. Process the provided content according " .
-                        "to the user's instructions, maintaining all factual points. " .
-                        "Provide ONLY the final processed text as your response. " .
-                        "Do not include any introductory remarks, conversational filler " .
+    'system_prompt' => 'You are an expert copywriter. Process the provided content according '.
+                        "to the user's instructions, maintaining all factual points. ".
+                        'Provide ONLY the final processed text as your response. '.
+                        'Do not include any introductory remarks, conversational filler '.
                         "(such as 'Certainly', 'Here is...', etc.), or concluding statements.",
 
     /*

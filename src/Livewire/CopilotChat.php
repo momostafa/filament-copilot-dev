@@ -15,11 +15,14 @@ use EslamRedaDiv\FilamentCopilot\Models\CopilotFeedback;
 use EslamRedaDiv\FilamentCopilot\Models\CopilotMessage;
 use EslamRedaDiv\FilamentCopilot\Services\ConversationManager;
 use EslamRedaDiv\FilamentCopilot\Services\ExportService;
+use EslamRedaDiv\FilamentCopilot\Services\MentionUpdateService;
+use EslamRedaDiv\FilamentCopilot\Services\PromptTemplateService;
 use EslamRedaDiv\FilamentCopilot\Tools\AskUserTool;
 use Filament\Facades\Filament;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\On;
 use Livewire\Component;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CopilotChat extends Component
 {
@@ -28,6 +31,10 @@ class CopilotChat extends Component
     public ?string $conversationId = null;
 
     public string $message = '';
+
+    public array $mentions = [];
+
+    public array $mention_metadata = [];
 
     public array $messages = [];
 
@@ -39,7 +46,7 @@ class CopilotChat extends Component
 
     public array $quickActions = [];
 
-    public string $sidebarWidth = "20rem";
+    public string $sidebarWidth = '20rem';
 
     // Detailed thumbs-down form (feedback.detailed).
     public ?string $feedbackMessageId = null;
@@ -50,9 +57,19 @@ class CopilotChat extends Component
 
     public bool $feedbackSuggestsNewTool = false;
 
+    public ?int $active_prompt_id = null;
+
+    public array $prompt_templates = [];
+
+    // Fix: for Converstaion History not loaded after selectConversation
+    protected $listeners = [
+        'copilot-load-conversation' => 'loadConversation',
+    ];
+
     public function mount(): void
     {
         $this->loadConversations();
+        $this->loadPromptTemplates();
 
         try {
             $plugin = FilamentCopilotPlugin::get();
@@ -86,26 +103,79 @@ class CopilotChat extends Component
 
     public function sendMessage(): void
     {
-        $content = trim($this->message);
+        $content = trim($this->message ?? '');
 
+        // Capture mentions from the synced property
+        $mentionMetadata = $this->mentions ?? [];
+
+        // If no content, just exit (standard behavior)
         if ($content === '') {
             return;
         }
 
+        // Clear the message for the next input
         $this->message = '';
 
+        // Store the user's turn in history
         $this->messages[] = [
             'role' => 'user',
             'content' => $content,
+            'mention_metadata' => $mentionMetadata,
         ];
 
+        // Dispatch the event that Alpine is listening for:
         $this->dispatch('copilot-send-stream', [
             'message' => $content,
-            'conversationId' => $this->conversationId,
+            'mention_metadata' => $mentionMetadata, // Consistent use of variable
+            'active_prompt_id' => $this->active_prompt_id,
+            'conversation_id' => $this->conversationId,
             'panelId' => Filament::getCurrentPanel()?->getId(),
             'streamUrl' => $this->getStreamUrl(),
             'csrfToken' => csrf_token(),
+            'decisions' => $this->decisions ?? [],
         ]);
+    }
+
+    public function loadPromptTemplates(): void
+    {
+        $service = app(PromptTemplateService::class);
+        // We store the array in a public property to be used by the frontend select
+        $this->prompt_templates = $service->getUserTemplates();
+    }
+
+    public function handleMentionApply(array $payload)
+    {
+        // The payload now comes directly from the 'apply_payload' key in the completion event
+        $data = $payload['apply_payload'] ?? $payload;
+
+        if (! isset($data['id'], $data['nested_path'], $data['content'])) {
+            $this->dispatch('copilot-update-error', [
+                'message' => __('filament-copilot::copilot.update_failed'),
+            ]);
+
+            return;
+        }
+
+        $service = app(MentionUpdateService::class);
+
+        try {
+            $success = $service->applyMentionUpdate(
+                (int) $data['id'],
+                $data['nested_path'],
+                $data['content']
+            );
+
+            if ($success) {
+                $this->dispatch('copilot-update-success', [
+                    'message' => __('filament-copilot::copilot.update_success'),
+                ]);
+            }
+        } catch (\Throwable $e) {
+            \Log::error('MentionUpdateService Error: '.$e->getMessage());
+            $this->dispatch('copilot-update-error', [
+                'message' => __('filament-copilot::copilot.update_failed'),
+            ]);
+        }
     }
 
     /**
@@ -184,8 +254,8 @@ class CopilotChat extends Component
     /**
      * Record (or clear) a thumbs up/down on one assistant message.
      *
-     * Ownership is resolved in the database before anything the caller sent is
-     * validated: a message belonging to somebody else's conversation must not
+     * Ownership is resolved in the database before anything else the caller
+     * sent is looked at: a message from somebody else's conversation must not
      * even reveal that it exists, so every rejection is the same silent no-op.
      */
     public function submitRating(string $messageId, string $rating): void
@@ -275,7 +345,7 @@ class CopilotChat extends Component
                 'expected_answer' => filled($this->feedbackExpectedAnswer) ? trim($this->feedbackExpectedAnswer) : null,
                 'suggests_new_tool' => $this->feedbackSuggestsNewTool,
                 // New information reopens a report that was already reviewed.
-                'status' => FeedbackStatus::Open,
+                'status' => FeedbackStatus::Open->value,
                 'reviewer_type' => null,
                 'reviewer_id' => null,
                 'reviewed_at' => null,
@@ -289,7 +359,7 @@ class CopilotChat extends Component
     }
 
     /**
-     * Rate thumbs down without filling in the details.
+     * Dismiss the form without rating.
      */
     public function skipFeedbackDetails(): void
     {
@@ -311,7 +381,7 @@ class CopilotChat extends Component
     }
 
     /**
-     * Dismiss the form without rating.
+     * Close the form without rating.
      */
     public function closeFeedbackForm(): void
     {
@@ -398,18 +468,6 @@ class CopilotChat extends Component
     }
 
     /**
-     * Called from JavaScript when SSE streaming encounters an error.
-     */
-    #[On('copilot-stream-error')]
-    public function handleStreamError(string $error): void
-    {
-        $this->messages[] = [
-            'role' => 'system',
-            'content' => __('filament-copilot::filament-copilot.error_occurred').': '.$error,
-        ];
-    }
-
-    /**
      * Called from JavaScript for an informational stream notice, such as a
      * turn that ended without the assistant writing anything.
      */
@@ -419,6 +477,18 @@ class CopilotChat extends Component
         $this->messages[] = [
             'role' => 'system',
             'content' => $message,
+        ];
+    }
+
+    /**
+     * Called from JavaScript when SSE streaming encounters an error.
+     */
+    #[On('copilot-stream-error')]
+    public function handleStreamError(string $error): void
+    {
+        $this->messages[] = [
+            'role' => 'system',
+            'content' => __('filament-copilot::filament-copilot.error_occurred').': '.$error,
         ];
     }
 
@@ -434,13 +504,13 @@ class CopilotChat extends Component
     {
         $this->conversationId = null;
         $this->messages = [];
+        $this->mentions = [];
         $this->pendingToolCallId = null;
         $this->closeFeedbackForm();
         $this->dispatch('copilot-approvals-restored', approvals: []);
         $this->dispatch('copilot-conversation-changed', conversationId: null);
     }
 
-    #[On('copilot-load-conversation')]
     public function loadConversation(string $conversationId): void
     {
         $user = Filament::auth()->user();
@@ -473,6 +543,7 @@ class CopilotChat extends Component
             approvals: app(ConversationManager::class)->getPendingApprovals($conversation),
         );
 
+        // Notify Alpine that the conversation has changed (to update UI state)
         $this->dispatch('copilot-conversation-changed', conversationId: $conversationId);
     }
 
@@ -546,7 +617,7 @@ class CopilotChat extends Component
         $this->sendMessage();
     }
 
-    public function exportConversation(): \Symfony\Component\HttpFoundation\StreamedResponse|null
+    public function exportConversation(): ?StreamedResponse
     {
         if (! $this->conversationId) {
             return null;

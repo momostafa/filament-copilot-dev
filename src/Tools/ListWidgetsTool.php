@@ -36,10 +36,10 @@ class ListWidgetsTool extends BaseTool
         $lines = ['Available Widgets:', ''];
 
         foreach ($widgets as $widget) {
-            $line = '- ' . $widget['name'] . ' (' . $widget['widget'] . ')';
+            $line = '- '.$widget['name'].' ('.$widget['widget'].')';
 
             if (! empty($widget['description'])) {
-                $line .= '  ' . $widget['description'];
+                $line .= '  '.$widget['description'];
             }
 
             if (! empty($widget['has_tools'])) {

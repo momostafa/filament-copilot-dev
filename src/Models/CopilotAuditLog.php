@@ -72,18 +72,48 @@ class CopilotAuditLog extends Model
             ->where('participant_id', $participant->getKey());
     }
 
+    // public static function log(
+    //     AuditAction $action,
+    //     Model $participant,
+    //     string $panelId,
+    //     ?Model $tenant = null,
+    //     ?CopilotConversation $conversation = null,
+    //     ?string $resourceType = null,
+    //     ?string $recordKey = null,
+    //     ?array $payload = null,
+    //     ): static {
+    //     return static::create([
+    //         'conversation_id' => $conversation?->id,
+    //         'participant_type' => $participant->getMorphClass(),
+    //         'participant_id' => $participant->getKey(),
+    //         'panel_id' => $panelId,
+    //         'tenant_type' => $tenant?->getMorphClass(),
+    //         'tenant_id' => $tenant?->getKey(),
+    //         'action' => $action,
+    //         'resource_type' => $resourceType,
+    //         'record_key' => $recordKey,
+    //         'payload' => $payload,
+    //         'ip_address' => request()->ip(),
+    //         'created_at' => now(),
+    //     ]);
+    // }
+
+    // CopilotAuditLog.php - Update log method
     public static function log(
         AuditAction $action,
         Model $participant,
         string $panelId,
         ?Model $tenant = null,
-        ?CopilotConversation $conversation = null,
+        ?CopilotConversation $conversation = null, // Ensure this is the Model
         ?string $resourceType = null,
         ?string $recordKey = null,
         ?array $payload = null,
     ): static {
+        // If a model was passed but it's not saved yet (new), or if we only have an ID string
+        $convId = $conversation ? $conversation->id : null;
+
         return static::create([
-            'conversation_id' => $conversation?->id,
+            'conversation_id' => $convId, // Ensure we are saving the ID
             'participant_type' => $participant->getMorphClass(),
             'participant_id' => $participant->getKey(),
             'panel_id' => $panelId,
@@ -92,7 +122,7 @@ class CopilotAuditLog extends Model
             'action' => $action,
             'resource_type' => $resourceType,
             'record_key' => $recordKey,
-            'payload' => $payload,
+            'payload' => $payload, // This will now be an array instead of null
             'ip_address' => request()->ip(),
             'created_at' => now(),
         ]);

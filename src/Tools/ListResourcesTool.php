@@ -36,10 +36,10 @@ class ListResourcesTool extends BaseTool
         $lines = ['Available Resources:', ''];
 
         foreach ($resources as $resource) {
-            $line = '- ' . $resource['plural_label'] . ' (' . $resource['resource'] . ')';
+            $line = '- '.$resource['plural_label'].' ('.$resource['resource'].')';
 
             if (! empty($resource['copilot_description'])) {
-                $line .= '  ' . $resource['copilot_description'];
+                $line .= '  '.$resource['copilot_description'];
             }
 
             if (! empty($resource['has_tools'])) {

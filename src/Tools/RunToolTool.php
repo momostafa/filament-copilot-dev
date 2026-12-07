@@ -25,7 +25,7 @@ class RunToolTool extends BaseTool
         return [
             'source_class' => $schema->string()->description('The fully qualified class name of the resource, page, or widget that owns the tool')->required(),
             'tool_class' => $schema->string()->description('The fully qualified class name of the tool to execute')->required(),
-            'arguments' => $schema->string()->description('JSON object of arguments to pass to the tool (e.g. {"page": 1, "per_page": 10})')->required(), 
+            'arguments' => $schema->string()->description('JSON object of arguments to pass to the tool (e.g. {"page": 1, "per_page": 10})')->required(),
         ];
     }
 
@@ -49,14 +49,14 @@ class RunToolTool extends BaseTool
         }
 
         if (! $this->isSourceAuthorized($sourceClass)) {
-            return "Access denied: you do not have permission to access '" . class_basename($sourceClass) . "'.";
+            return "Access denied: you do not have permission to access '".class_basename($sourceClass)."'.";
         }
 
         // Get tools from source and verify the tool is registered
         try {
             $tools = $sourceClass::copilotTools();
         } catch (\Throwable $e) {
-            return "Failed to load tools from '{$sourceClass}': " . $e->getMessage();
+            return "Failed to load tools from '{$sourceClass}': ".$e->getMessage();
         }
 
         $targetTool = null;
@@ -68,7 +68,7 @@ class RunToolTool extends BaseTool
         }
 
         if (! $targetTool) {
-            return "Tool '{$toolClass}' is not registered in '" . class_basename($sourceClass) . "'. Use get_tools to see available tools.";
+            return "Tool '{$toolClass}' is not registered in '".class_basename($sourceClass)."'. Use get_tools to see available tools.";
         }
 
         // Set context on the tool if it's a BaseTool
@@ -90,7 +90,7 @@ class RunToolTool extends BaseTool
             $toolRequest = new Request($args);
             $result = (string) $targetTool->handle($toolRequest);
         } catch (\Throwable $e) {
-            return 'Tool execution failed: ' . $e->getMessage();
+            return 'Tool execution failed: '.$e->getMessage();
         }
 
         $this->audit(AuditAction::ToolExecuted, $sourceClass, null, [

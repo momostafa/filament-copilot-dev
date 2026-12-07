@@ -13,9 +13,9 @@ use Filament\Pages\Page;
 
 class CopilotDashboardPage extends Page
 {
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-chart-bar';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-chart-bar';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Copilot';
+    protected static string|\UnitEnum|null $navigationGroup = 'Copilot';
 
     protected static ?int $navigationSort = 0;
 
@@ -49,16 +49,16 @@ class CopilotDashboardPage extends Page
     protected function getHeaderWidgets(): array
     {
         return [
-            CopilotStatsOverview::class,
-            CopilotFeedbackOverview::class,
+            // CopilotStatsOverview::class,
+            // CopilotFeedbackOverview::class,
         ];
     }
 
     protected function getFooterWidgets(): array
     {
         return [
-            TokenUsageChart::class,
-            TopUsersTable::class,
+            // TokenUsageChart::class,
+            // TopUsersTable::class,
         ];
     }
 

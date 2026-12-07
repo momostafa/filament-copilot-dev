@@ -2,15 +2,10 @@
   "name": "filament-copilot",
   "private": true,
   "scripts": {
-    "build": "npx @tailwindcss/cli -i resources/css/index.css -o resources/dist/filament-copilot.css --minify",
-    "build:mentions": "esbuild resources/js/mentions.js --bundle --minify --outfile=resources/dist/mentions.js"
-  },
-  "dependencies": {
-    "fuse.js": "^7.0.0"
+    "build": "npx @tailwindcss/cli -i resources/css/index.css -o resources/dist/filament-copilot.css --minify"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.0",
-    "@tailwindcss/typography": "^0.5",
-    "esbuild": "^0.25"
+    "@tailwindcss/typography": "^0.5"
   }
 }

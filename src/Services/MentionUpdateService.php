@@ -16,19 +16,19 @@ class MentionUpdateService
     public function applyMentionUpdate(int $recordId, string $nestedPath, string $content): bool
     {
         try {
-            // We use DB::table directly to bypass Eloquent's model lifecycle 
+            // We use DB::table directly to bypass Eloquent's model lifecycle
             // and ensure we only touch the specific JSON key.
             $affected = DB::table('pages')
                 ->where('id', $recordId)
                 ->update([
-                    $nestedPath => $content
+                    $nestedPath => $content,
                 ]);
 
             return $affected > 0;
         } catch (\Throwable $e) {
             Log::error("MentionUpdateService: Failed to update path {$nestedPath}", [
                 'exception' => $e->getMessage(),
-                'record_id' => $recordId
+                'record_id' => $recordId,
             ]);
             throw $e;
         }

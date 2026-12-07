@@ -100,7 +100,7 @@
         this._cleanups.push(
             Livewire.on('copilot-stream-complete', (data) => {
                 const payload = Array.isArray(data) ? data[0] : data;
-                console.log('Livewire on Payload Data:', payload);
+                //console.log('Livewire on Payload Data:', payload);
 
                 this.applyPayload = payload?.apply_payload ?? null;
             })
@@ -838,9 +838,10 @@
                             <!--  Only show if there an update available -->
                 <template x-if="applyPayload">
                     <div class="mt-2 flex items-center gap-2">
-                        <span class="text-[10px] text-gray-500 italic">
+                        <!-- For debug only -->
+                        {{-- <span class="text-[10px] text-gray-500 italic">
                             Suggestion ready to apply: <span x-text="applyPayload.nested_path"></span>
-                        </span>
+                        </span> --}}
                         <button 
                             type="button"
                             @click="applyUpdate()"
@@ -869,7 +870,7 @@
         currentMentionId: null,
 
         async init() {
-            console.log('Copilot Chat UI Initialized');
+            //console.log('Copilot Chat UI Initialized');
 
             // SYNC RAW TEXT: Whenever rawText changes (typing OR mention selection),
             // update the Livewire $message property automatically.
@@ -902,7 +903,7 @@
                 data = data.length > 0 ? data[0] : null;
             }
 
-            console.log('Received Mention Data:', data);
+            //console.log('Received Mention Data:', data);
 
             if (data && data.id) {
                 if (!this.mentions.find(m => m.id === data.id)) {

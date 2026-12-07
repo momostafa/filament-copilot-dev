@@ -36,10 +36,10 @@ class ListPagesTool extends BaseTool
         $lines = ['Available Pages:', ''];
 
         foreach ($pages as $page) {
-            $line = '- ' . $page['label'] . ' (' . $page['page'] . ')';
+            $line = '- '.$page['label'].' ('.$page['page'].')';
 
             if (! empty($page['copilot_description'])) {
-                $line .= ' — ' . $page['copilot_description'];
+                $line .= ' — '.$page['copilot_description'];
             }
 
             if (! empty($page['has_tools'])) {

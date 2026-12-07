@@ -85,10 +85,10 @@ class WidgetInspector
         $lines = ['## Available Widgets'];
 
         foreach ($widgets as $widget) {
-            $line = '- ' . $widget['name'] . ' (' . $widget['widget'] . ')';
+            $line = '- '.$widget['name'].' ('.$widget['widget'].')';
 
             if (! empty($widget['description'])) {
-                $line .= ': ' . $widget['description'];
+                $line .= ': '.$widget['description'];
             }
 
             if ($widget['has_tools']) {

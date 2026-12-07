@@ -11,12 +11,13 @@ use EslamRedaDiv\FilamentCopilot\Resources\CopilotConversations\CopilotConversat
 use EslamRedaDiv\FilamentCopilot\Resources\CopilotFeedback\CopilotFeedbackResource;
 use EslamRedaDiv\FilamentCopilot\Resources\CopilotRateLimits\CopilotRateLimitResource;
 use Filament\Contracts\Plugin;
-use Filament\Panel;
 use Filament\Facades\Filament;
+use Filament\Panel;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Blade;
+use Laravel\Ai\Contracts\Tool;
 
 class FilamentCopilotPlugin implements Plugin
 {
@@ -25,12 +26,12 @@ class FilamentCopilotPlugin implements Plugin
     protected ?string $managementGuard = null;
 
     protected ?string $provider = null;
-    
+
     protected ?string $model = null;
 
     protected ?string $systemPrompt = null;
 
-    /** @var array<\Laravel\Ai\Contracts\Tool> */
+    /** @var array<Tool> */
     protected array $globalTools = [];
 
     protected array $quickActions = [];
@@ -57,14 +58,14 @@ class FilamentCopilotPlugin implements Plugin
 
     protected ?bool $respectAuthorization = null;
 
-    protected string | Closure $sidebarWidth = '20rem';
+    protected string|Closure $sidebarWidth = '20rem';
 
     public static function make(): static
     {
         return app(static::class);
     }
 
-    public function sidebarWidth(string | Closure $width): static
+    public function sidebarWidth(string|Closure $width): static
     {
         $this->sidebarWidth = $width;
 
@@ -116,13 +117,12 @@ class FilamentCopilotPlugin implements Plugin
 
         return $this;
     }
-    
 
     public function getProvider(): string
     {
         return $this->provider ?? config('filament-copilot.provider', 'openai');
     }
-    
+
     public function model(string $model): static
     {
         $this->model = $model;
@@ -332,8 +332,6 @@ class FilamentCopilotPlugin implements Plugin
             ]);
         }
 
-        
-
         if ($this->isDashboardEnabled()) {
             $panel->pages([
                 CopilotDashboardPage::class,
@@ -349,17 +347,16 @@ class FilamentCopilotPlugin implements Plugin
         if ($this->isFeedbackEnabled()) {
             $panel->resources([
                 CopilotFeedbackResource::class,
-        ]);
+            ]);
         }
 
         if ($this->isAuditEnabled()) {
             $panel->resources([
                 CopilotAuditLogResource::class,
-        ]);
+            ]);
         }
 
     }
-    
 
     public function boot(Panel $panel): void
     {

@@ -17,6 +17,7 @@ use EslamRedaDiv\FilamentCopilot\Tools\RunToolTool;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Http\Request;
+use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request as ToolRequest;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -274,7 +275,7 @@ class SecurityDeniedWidget implements CopilotWidget
     }
 }
 
-class SecurityNoopTool implements \Laravel\Ai\Contracts\Tool
+class SecurityNoopTool implements Tool
 {
     public function description(): string
     {

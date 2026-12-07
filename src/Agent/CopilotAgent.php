@@ -5,19 +5,17 @@ declare(strict_types=1);
 namespace EslamRedaDiv\FilamentCopilot\Agent;
 
 use EslamRedaDiv\FilamentCopilot\Agent\Middleware\AuditMiddleware;
-use EslamRedaDiv\FilamentCopilot\Agent\Middleware\RateLimitMiddleware;
-use EslamRedaDiv\FilamentCopilot\Agent\Middleware\WriterMiddleware;
 use Illuminate\Database\Eloquent\Model;
 use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\Temperature;
+use Laravel\Ai\Concerns\RemembersConversations;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\Conversational;
-use Laravel\Ai\Contracts\HasProviderOptions;
 use Laravel\Ai\Contracts\HasMiddleware;
+use Laravel\Ai\Contracts\HasProviderOptions;
 use Laravel\Ai\Contracts\HasTools;
-use Laravel\Ai\Concerns\RemembersConversations;
-use Laravel\Ai\Promptable;
 use Laravel\Ai\Enums\Lab;
+use Laravel\Ai\Promptable;
 use Stringable;
 
 /**
@@ -26,7 +24,7 @@ use Stringable;
  */
 // #[Temperature(0.3)]
 // #[MaxTokens(4096)]
-class CopilotAgent implements Agent, Conversational, HasMiddleware, HasTools, HasProviderOptions
+class CopilotAgent implements Agent, Conversational, HasMiddleware, HasProviderOptions, HasTools
 {
     use Promptable;
     use RemembersConversations {
@@ -45,7 +43,7 @@ class CopilotAgent implements Agent, Conversational, HasMiddleware, HasTools, Ha
     protected ?string $systemPrompt = null;
 
     protected ?string $content = null;
-    
+
     protected array $modelSettings = [];
 
     public function __construct(
@@ -97,7 +95,7 @@ class CopilotAgent implements Agent, Conversational, HasMiddleware, HasTools, Ha
     {
 
         $this->systemPrompt = $prompt;
-        
+
         return $this;
     }
 
@@ -107,12 +105,13 @@ class CopilotAgent implements Agent, Conversational, HasMiddleware, HasTools, Ha
     public function withModelSettings(array $settings): static
     {
         $this->modelSettings = $settings;
+
         return $this;
     }
 
     /**
      * Get provider-specific generation options.
-     * modelSettings is already an associative array 
+     * modelSettings is already an associative array
      * (e.g., ['max_tokens' => 2048, 'temperature' => 0.7])
      * we don't need to wrapping it in []
      */
@@ -149,11 +148,12 @@ class CopilotAgent implements Agent, Conversational, HasMiddleware, HasTools, Ha
     {
         return max(1, (int) config('filament-copilot.agent.timeout', 120));
     }
- 
+
     public function middleware(): array
     {
         return [
-            new AuditMiddleware($this->panelId, $this->user, $this->tenant),
+            // Will not use AuditMiddleware till improved
+            // new AuditMiddleware($this->panelId, $this->user, $this->tenant),
         ];
     }
 

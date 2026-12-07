@@ -15,9 +15,9 @@ use EslamRedaDiv\FilamentCopilot\Services\RateLimitService;
 use EslamRedaDiv\FilamentCopilot\Services\ToolRegistry;
 use EslamRedaDiv\FilamentCopilot\Translation\EnglishFallbackLoader;
 use Filament\Support\Assets\Css;
-use Illuminate\Contracts\Translation\Loader;
 use Filament\Support\Assets\Js;
 use Filament\Support\Facades\FilamentAsset;
+use Illuminate\Contracts\Translation\Loader;
 use Livewire\Livewire;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
@@ -68,12 +68,12 @@ class FilamentCopilotServiceProvider extends PackageServiceProvider
         }
 
         FilamentAsset::register([
-            Css::make('filament-copilot', __DIR__ . '/../resources/dist/filament-copilot.css'),
-            Js::make('filament-copilot', __DIR__ . '/../resources/dist/filament-copilot.js'),
+            Css::make('filament-copilot', __DIR__.'/../resources/dist/filament-copilot.css'),
+            Js::make('filament-copilot', __DIR__.'/../resources/dist/filament-copilot.js'),
         ], 'eslam-reda-div/filament-copilot');
 
         $this->publishes([
-            __DIR__ . '/../stubs' => base_path('stubs/filament-copilot'),
+            __DIR__.'/../stubs' => base_path('stubs/filament-copilot'),
         ], 'filament-copilot-stubs');
 
         if (class_exists(Livewire::class) && $this->app->bound('livewire')) {

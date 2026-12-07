@@ -19,10 +19,10 @@ class TopUsersTable extends BaseWidget
     public function getTableRecordKey(Model|array $record): string
     {
         if (is_array($record)) {
-            return ($record['participant_type'] ?? '') . ':' . ($record['participant_id'] ?? '');
+            return ($record['participant_type'] ?? '').':'.($record['participant_id'] ?? '');
         }
 
-        return $record->participant_type . ':' . $record->participant_id;
+        return $record->participant_type.':'.$record->participant_id;
     }
 
     public function table(Table $table): Table

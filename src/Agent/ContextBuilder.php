@@ -64,14 +64,15 @@ class ContextBuilder
         $sections[] = $this->buildPageContext();
         $sections[] = $this->buildWidgetContext();
         $sections[] = $this->buildMemoryContext();
-        
-        // NEW: Inject Mention Context here. 
-        // This ensures the AI sees the specific content being edited.
-        $sections[] = $this->buildMentionContext();
 
-        if ($this->customPrompt) {
-            $sections[] = "## Additional Instructions\n{$this->customPrompt}";
-        }
+        // NEW: Inject Mention Context here.
+        // This ensures the AI sees the specific content being edited.
+        // Parked: for re-evaluation
+        // $sections[] = $this->buildMentionContext();
+
+        // if ($this->customPrompt) {
+        //     $sections[] = "## Additional Instructions\n{$this->customPrompt}";
+        // }
 
         return implode("\n\n", array_filter($sections));
     }
@@ -171,7 +172,7 @@ PROMPT;
     /**
      * Caution! Not USED: Uncomplete attempt that needs desicion!
      * Injects the specific content of a mention into the system prompt.
-     * This ensures that when a user clicks "Apply" or uses a mention, 
+     * This ensures that when a user clicks "Apply" or uses a mention,
      * the AI sees exactly what it is supposed to be editing.
      */
     protected function buildMentionContext(): string
@@ -180,16 +181,15 @@ PROMPT;
 
         // The payload structure from our verified logs:
         // "mention_metadata" => [0 => ["meta" => [...], "content" => "..."]]
-        if (!is_array($mention) || !isset($mention[0])) {
+        if (! is_array($mention) || ! isset($mention[0])) {
             return '';
         }
 
         $data = $mention[0];
         $content = $data['content'] ?? 'Empty';
 
-        return "\n\n### CONTEXT FOR AI ###\n" .
-               "Current Value: " . $content . "\n" .
+        return "\n\n### CONTEXT FOR AI ###\n".
+               'Current Value: '.$content."\n".
                "Instruction: Process the content based on the user's request while maintaining factual points.\n";
     }
-
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace EslamRedaDiv\FilamentCopilot\Services;
 
 use Closure;
+use EslamRedaDiv\FilamentCopilot\FilamentCopilotPlugin;
 use EslamRedaDiv\FilamentCopilot\Tools\AskUserTool;
 use EslamRedaDiv\FilamentCopilot\Tools\BaseTool;
 use EslamRedaDiv\FilamentCopilot\Tools\GetToolsTool;
@@ -14,7 +15,6 @@ use EslamRedaDiv\FilamentCopilot\Tools\ListWidgetsTool;
 use EslamRedaDiv\FilamentCopilot\Tools\RecallTool;
 use EslamRedaDiv\FilamentCopilot\Tools\RememberTool;
 use EslamRedaDiv\FilamentCopilot\Tools\RunToolTool;
-use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
 
 class ToolRegistry
@@ -56,7 +56,7 @@ class ToolRegistry
         // Merge plugin-configured global tools
         $pluginTools = [];
         try {
-            $plugin = \EslamRedaDiv\FilamentCopilot\FilamentCopilotPlugin::get();
+            $plugin = FilamentCopilotPlugin::get();
             $pluginTools = $plugin->getGlobalTools();
         } catch (\Throwable) {
             $pluginTools = config('filament-copilot.global_tools', []);

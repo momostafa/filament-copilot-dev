@@ -255,9 +255,7 @@ Set via your `.env` file. See [Supported AI Providers](#supported-ai-providers) 
 
 ```php
 'agent' => [
-    'max_tokens' => 4096,  // output tokens per model call; null = provider default
-    'temperature' => 0.3,  // null = provider default
-    'timeout' => 120,      // seconds per provider request
+    'timeout' => 120, // seconds per provider request
 ],
 
 'chat' => [
@@ -265,9 +263,7 @@ Set via your `.env` file. See [Supported AI Providers](#supported-ai-providers) 
 ],
 ```
 
-`agent.timeout` is passed to every provider request. Raise it for slow or reasoning models. If it is unset, `null` or empty, 120 seconds apply.
-
-`agent.max_tokens` caps the output of each model call. Reasoning models spend their thinking tokens from the same budget, so raise it if answers come back cut off or empty. Set `max_tokens` or `temperature` to `null` (or an empty value, such as an unset `env()` variable) to leave them to the provider (some models reject a custom temperature). An agent class extending `CopilotAgent` that declares `#[MaxTokens]`, `#[Temperature]` or `#[Timeout]` on itself keeps that value over the config.
+`agent.timeout` is passed to every provider request. Raise it for slow or reasoning models. Without it, Laravel AI's default of 60 seconds applies.
 
 While a reasoning model thinks, the chat shows **Thinking…** and lets the user expand the streamed reasoning. Set `chat.stream_reasoning` to `false` to show only the indicator. If a turn ends without the model writing anything, the chat says so instead of showing nothing.
 
@@ -411,7 +407,7 @@ Define one-click prompt shortcuts that appear in the chat interface.
 'system_prompt' => null,
 ```
 
-Override the default system prompt with your own. The agent uses a carefully crafted default prompt that includes context discovery, tool usage guidelines, and response formatting rules. A prompt set with `->systemPrompt()` on the plugin is added after the context as "Additional Instructions"; each prompt reaches the model once.
+Override the default system prompt with your own. The agent uses a carefully crafted default prompt that includes context discovery, tool usage guidelines, and response formatting rules.
 
 ### Global Tools
 
@@ -840,7 +836,7 @@ The `ContextBuilder` assembles the system prompt from multiple sources:
 3. **Page discovery** — All copilot-enabled pages with descriptions and tools.
 4. **Widget discovery** — All copilot-enabled widgets with descriptions and tools.
 5. **Agent memories** — Previously stored key-value memories for the current user.
-6. **Additional instructions** — The prompt set with `->systemPrompt()` on the plugin (if any).
+6. **Custom prompt override** — Your own system prompt (if configured).
 
 ### Tool Execution Flow
 
@@ -955,14 +951,14 @@ This adds:
 
 ### Custom System Prompt
 
-Replace the base system prompt via config, or append extra instructions via the plugin API:
+Override the default system prompt via config or the plugin API:
 
 ```php
-// config/filament-copilot.php (replaces the default base prompt)
+// config/filament-copilot.php
 'system_prompt' => 'You are a helpful assistant for our e-commerce admin panel. Focus on order management and customer support.',
 ```
 
-Or via the plugin (added after the context as "Additional Instructions"; the default base prompt stays unless the config value is set):
+Or via the plugin:
 
 ```php
 FilamentCopilotPlugin::make()
