@@ -20,7 +20,7 @@ use Stringable;
 
 /**
  * New: Model settings such as Temperature, MaxTokens are now being dynamically
- * fetched from AgentPrompt templates with fallbacks
+ * fetched from AgentPrompt templates with fallbacks using withModelSettings
  */
 // #[Temperature(0.3)]
 // #[MaxTokens(4096)]

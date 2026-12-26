@@ -25,6 +25,7 @@ class MentionUpdateService
                 ]);
 
             return $affected > 0;
+
         } catch (\Throwable $e) {
             Log::error("MentionUpdateService: Failed to update path {$nestedPath}", [
                 'exception' => $e->getMessage(),

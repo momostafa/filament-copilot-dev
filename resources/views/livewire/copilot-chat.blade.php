@@ -327,24 +327,41 @@
 
                 // --- PROPER APPLY PAYLOAD LOGIC ---
                 let applyPayload = null;
-                // 1. Try to get metadata from the current request params
-                // 2. Fallback to the component's active mentions if params are missing (e.g. during resume)
-                const metadata = (params && params.mention_metadata && params.mention_metadata.length > 0) 
+
+                // 1. Determine the source of metadata
+                // Priority: Params (Spotlight) > Local Mentions (Direct Insert)
+                const isFromParams = (params && params.mention_metadata && params.mention_metadata.length > 0);
+                const metadata = isFromParams 
                     ? params.mention_metadata[0] 
                     : (this.mentions && this.mentions.length > 0 ? this.mentions[0] : null);
 
                 if (metadata) {
+                    /**
+                    * We need to extract the correct keys regardless of whether they are flat 
+                    * (Spotlight) or nested in a 'meta' object (Direct Insert).
+                    */
+                    const isDirect = !!(metadata.isDirectInsert || (this.mentions && this.mentions[0]?.isDirectInsert));
+                    
+                    // If it's a Direct Insert, we pull from the .meta object. 
+                    // Otherwise, we use the flat keys from params.
+                    const source = isDirect ? (metadata.meta || metadata) : metadata;
+
                     applyPayload = {
                         id: metadata.id,
                         nested_path: metadata.nested_path,
-                        content: this.streamedContent
+                        content: this.streamedContent,
+                        // Map snake_case to CamelCase for the backend's handleMentionApply method
+                        blockId: source.block_id,
+                        blockType: source.block_type,
+                        fieldName: source.field_name,
+                        isDirectInsert: metadata.isDirectInsert ?? false
                     };
                 }
 
                 this.applyPayload = applyPayload;
 
                 window.dispatchEvent(new CustomEvent('copilot-apply-payload-ready', {
-                detail: applyPayload
+                    detail: applyPayload
                 }));
 
                 $wire.dispatchSelf('copilot-stream-complete', {
@@ -457,7 +474,9 @@
     @copilot-close-sidebar.window="sidebarOpen = false"
     @copilot-load-conversation.window="sidebarOpen = false"
     @copilot-apply-payload-ready.window="applyPayload = $event.detail"
-    @keydown.escape.window="if(open) open = false">
+    @keydown.escape.window="if(open) open = false"
+>
+    
 
     {{-- Backdrop overlay --}}
     <div x-show="open" x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0"
@@ -835,13 +854,10 @@
                         </div>
                     </div>
                 </template>
-                            <!--  Only show if there an update available -->
+                
+                <!-- Only show if there is an update available -->
                 <template x-if="applyPayload">
                     <div class="mt-2 flex items-center gap-2">
-                        <!-- For debug only -->
-                        {{-- <span class="text-[10px] text-gray-500 italic">
-                            Suggestion ready to apply: <span x-text="applyPayload.nested_path"></span>
-                        </span> --}}
                         <button 
                             type="button"
                             @click="applyUpdate()"
@@ -851,6 +867,7 @@
                         </button>
                     </div>
                 </template>
+
             </div>
         </div>
 
@@ -861,8 +878,8 @@
             {{-- <form wire:submit="sendMessage" --}}
             <form
                 class="flex items-end gap-2 rounded-xl ring-1 ring-gray-300 dark:ring-gray-600 bg-white dark:bg-gray-800 p-2 focus-within:ring-2 focus-within:ring-primary-500 transition-shadow">
-        <div class="flex-1 relative"
-        x-data="{
+    <div class="flex-1 relative"
+    x-data="{
         mentions: [],           // Array of selected Mention objects
         rawText: '',            // The text in the textarea
         showSuggestions: false,
@@ -878,7 +895,7 @@
                 $wire.set('message', value);
             });
 
-            // SYNC MENTIONS: Whenever mentions change, update the Livewire $mentions property.
+            // SYNC MENTIONS: Whenever mentions change, update the Livewire mentions property.
             this.$watch('mentions', (value) => {
                 $wire.set('mentions', value);
             });
@@ -903,7 +920,7 @@
                 data = data.length > 0 ? data[0] : null;
             }
 
-            //console.log('Received Mention Data:', data);
+            console.log('Received Mention Data:', data);
 
             if (data && data.id) {
                 if (!this.mentions.find(m => m.id === data.id)) {
@@ -932,6 +949,49 @@
             }
         },
 
+        handleMentionInsertToChat(event) {            
+            let data = event.detail;
+
+            if (typeof data === 'string') {
+                try { data = JSON.parse(data); } catch (e) {}
+            }
+
+            if (Array.isArray(data)) {
+                data = data.length > 0 ? data[0] : null;
+            }
+
+            console.log('Received Insert Data:', data);
+
+            if (data && data.id) {
+                // Check if already exists to prevent duplicates
+                if (!this.mentions.find(m => m.id === data.id)) {
+                    this.mentions.push({
+                        id: data.id,
+                        label: data.label,
+                        content: data.content || '',
+                        path: data.path || '',
+                        nested_path: data.nested_path,
+                        isDirectInsert: data.isDirectInsert ?? false,
+                        meta: {
+                            page_id: data.id,
+                            block_type: data.block_type,
+                            field_name: data.field_name,
+                            block_id: data.block_id,
+                            url: data.url,
+                        }
+                    });
+
+                    // CRITICAL FIX: Ensure rawText is cleaned up after mention selection, 
+                    // regardless of whether it was a direct insert or not. This guarantees 
+                    // the $wire.set('message', value) watch triggers correctly.
+                    if (this.rawText.endsWith('@')) {
+                        this.rawText = this.rawText.slice(0, -1);
+                    } else if (this.rawText.endsWith(' ')) { // Also clean potential trailing spaces
+                        this.rawText = this.rawText.slice(0, -1);
+                    }
+                }
+            }
+        },
 
         removeMention(id) {
             this.mentions = this.mentions.filter(m => m.id !== id);
@@ -949,9 +1009,12 @@
                 }))
             };
         }
+
     }"
     @copilot-mention-selected.window="handleMentionSelected($event)"
->
+    @copilot-mention-insert-to-chat.window="handleMentionInsertToChat($event)"
+    @copilot-load-conversation.window="sidebarOpen = false"
+    >
 
     <!-- Hidden input to sync mentions with Livewire -->
     <input type="hidden" name="mentions" id="mentions-input">
@@ -990,10 +1053,7 @@
                 @click="isOpen = !isOpen"
                 type="button"
                 class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-all shadow-sm"
-            >
-                {{-- <svg class="w-4 h-4 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H9z" />
-                </svg> --}}
+                >
                 <x-filament::icon icon="heroicon-o-adjustments-vertical" class="w-3.5 h-3.5"/>
                 {{-- FIX: Dynamic Label showing the title of the selected template --}}
                 <span x-text="$wire.active_prompt_id ? (filteredTemplates.find(t => t.id === $wire.active_prompt_id)?.title || 'Template Selected') : 'Select Task Mode'"></span>
@@ -1060,49 +1120,54 @@
         </div>
     @endif
 
-    <!-- The actual text input -->
-    <textarea id="copilot-message-input"
-        x-model="rawText"
-        @input="handleInput($event.target.value)"
-        class="copilot-textarea flex-1 ..."
-        placeholder="{{ __('filament-copilot::filament-copilot.input_placeholder') }}"
-        :disabled="$wire.isLoading || isStreaming"></textarea>
+        <!-- The actual text input -->
+        <textarea id="copilot-message-input"
+            x-model="rawText"
+            @input="handleInput($event.target.value)"
+            class="copilot-textarea flex-1 ..."
+            placeholder="{{ __('filament-copilot::filament-copilot.input_placeholder') }}"
+            :disabled="$wire.isLoading || isStreaming"></textarea>
 
-    <div x-show="false" class="hidden"></div>
+        <div x-show="false" class="hidden"></div>
 
-    <!-- Visual Token Preview -->
-    <div class="mt-1 flex flex-wrap gap-2">
-        <template x-for="m in mentions" :key="m.id">
-            <span class="inline-flex items-center px-2 py-0.5 bg-primary-100 text-primary-700 text-[10px] rounded border border-primary-200">
-                <span x-text="m.label"></span>
-                <button type="button"
-                    @click="removeMention(m.id)"
-                    class="ml-1 text-red-500 hover:text-red-700 font-bold"
-                    >×</button>
-            </span>
-        </template>
+        <!-- Visual Token Preview -->
+        <div class="mt-1 flex flex-wrap gap-2">
+            <template x-for="(m, index) in mentions" :key="m.id">
+                <span 
+                    :class="[
+                        'inline-flex items-center px-2 py-0.5 text-[10px] rounded border transition-colors',
+                        m.isDirectInsert ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800' : 'bg-primary-100 text-primary-700 border-primary-200 dark:bg-primary-900/30 dark:text-primary-400 dark:border-primary-800'
+                    ]"
+                >
+                    <span x-text="m.label"></span>
+                    <button type="button"
+                        @click="removeMention(m.id)"
+                        class="ml-1 text-red-500 hover:text-red-700 font-bold"
+                        >×</button>
+                </span>
+            </template>
+        </div>
     </div>
-</div>
 
-                <button type="button"
-                    @click="$wire.sendMessage()"
-                    class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                    :disabled="$wire.isLoading || isStreaming">
-                    <svg x-show="!isStreaming && !$wire.isLoading" class="w-4 h-4" viewBox="0 0 24 24"
-                        fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M7 11L12 6L17 11M12 18V7" stroke="currentColor" stroke-width="2"
-                            stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                    <svg x-show="isStreaming || $wire.isLoading" x-cloak class="animate-spin w-4 h-4"
-                        xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
-                            stroke-width="4"></circle>
-                        <path class="opacity-75" fill="currentColor"
-                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
-                        </path>
-                    </svg>
-                </button>
-            </form>
+        <button type="button"
+            @click="$wire.sendMessage()"
+            class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+            :disabled="$wire.isLoading || isStreaming">
+            <svg x-show="!isStreaming && !$wire.isLoading" class="w-4 h-4" viewBox="0 0 24 24"
+                fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M7 11L12 6L17 11M12 18V7" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <svg x-show="isStreaming || $wire.isLoading" x-cloak class="animate-spin w-4 h-4"
+                xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
+                    stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                </path>
+            </svg>
+        </button>
+        </form>
 
             {{-- Keyboard shortcut hint (desktop only) --}}
             <div class="hidden sm:flex items-center justify-center mt-2">

@@ -233,8 +233,13 @@ class StreamController
                 // Configure the agent with context-aware tools and prompts
                 $agent->forPanel($panelId)
                     ->forTenant($tenant)
-                    ->withTools($toolRegistry->buildTools($panelId, $user, $tenant, $conversation->id))
                     ->withSystemPrompt($systemPrompt);
+
+                // Default is false no need to send huge instructions
+                // to the LLM when we don't use any Tools.
+                if (config('filament-copilot.tools', true)) {
+                    $agent->withTools($toolRegistry->buildTools($panelId, $user, $tenant, $conversation->id));
+                }
 
                 // Inject modelSettings if provided
                 if ($activePromptId) {

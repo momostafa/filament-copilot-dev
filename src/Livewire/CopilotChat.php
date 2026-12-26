@@ -108,6 +108,8 @@ class CopilotChat extends Component
         // Capture mentions from the synced property
         $mentionMetadata = $this->mentions ?? [];
 
+        // dd($mentionMetadata);
+
         // If no content, just exit (standard behavior)
         if ($content === '') {
             return;
@@ -143,38 +145,79 @@ class CopilotChat extends Component
         $this->prompt_templates = $service->getUserTemplates();
     }
 
+    /**
+     * Handles "Apply Change" for both Spotlight Mentions and Direct Inserts.
+     *
+     * @param  array  $payload  The payload from the AI response (contains 'apply_payload')
+     */
     public function handleMentionApply(array $payload)
     {
-        // The payload now comes directly from the 'apply_payload' key in the completion event
+
         $data = $payload['apply_payload'] ?? $payload;
 
-        if (! isset($data['id'], $data['nested_path'], $data['content'])) {
-            $this->dispatch('copilot-update-error', [
-                'message' => __('filament-copilot::copilot.update_failed'),
-            ]);
+        // Find the mention object by ID in our mentions array
+        $mention = collect($this->mentions)->first(fn ($m) => $m['id'] === $data['id']);
 
+        // dd($payload, $mention);
+
+        if (! $mention || ! isset($data['content'])) {
             return;
         }
 
-        $service = app(MentionUpdateService::class);
+        // Branch logic based on whether it's a Direct Insert or a Spotlight Mention
+        if (isset($mention['isDirectInsert']) && $mention['isDirectInsert'] === true) {
+            /**
+             * DIRECT INSERT BRIDGE:
+             * Since CopilotChat doesn't own the form state, we dispatch a global event.
+             * The Page Builder component will listen for this and update its own $data property.
+             */
 
-        try {
-            $success = $service->applyMentionUpdate(
-                (int) $data['id'],
-                $data['nested_path'],
-                $data['content']
-            );
+            // Extract metadata from the nested 'meta' object as defined in your frontend logic
+            $meta = $mention['meta'] ?? [];
 
-            if ($success) {
-                $this->dispatch('copilot-update-success', [
-                    'message' => __('filament-copilot::copilot.update_success'),
+            $insertPayload = [
+                // Map the nested keys to the expected variables for the EditPage listener
+                'blockId' => $meta['block_id'] ?? null,
+                'blockType' => $meta['block_type'] ?? null,
+                'fieldName' => $meta['field_name'] ?? null,
+                'content' => $data['content'],
+            ];
+
+            $this->dispatch('copilot-apply-direct-insert', $insertPayload);
+
+            // $this->dispatch('copilot-apply-direct-insert', [
+            //     // Map the nested keys to the expected variables for the EditPage listener
+            //     'blockId'   => $meta['block_id'] ?? null,
+            //     'blockType' => $meta['block_type'] ?? null,
+            //     'fieldName' => $meta['field_name'] ?? null,
+            //     'content'   => $mention['content'],
+            // ]);
+
+        } else {
+            /**
+             * SPOTLIGHT MENTION LOGIC:
+             * We use the existing MentionUpdateService which handles nested_path.
+             */
+            $service = app(MentionUpdateService::class);
+
+            try {
+                $success = $service->applyMentionUpdate(
+                    (int) $data['id'],
+                    $mention['nested_path'] ?? '',
+                    $data['content']
+                );
+
+                if ($success) {
+                    $this->dispatch('copilot-update-success', [
+                        'message' => __('filament-copilot::copilot.update_success'),
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                \Log::error('MentionUpdateService Error: '.$e->getMessage());
+                $this->dispatch('copilot-update-error', [
+                    'message' => __('filament-copilot::copilot.update_failed'),
                 ]);
             }
-        } catch (\Throwable $e) {
-            \Log::error('MentionUpdateService Error: '.$e->getMessage());
-            $this->dispatch('copilot-update-error', [
-                'message' => __('filament-copilot::copilot.update_failed'),
-            ]);
         }
     }
 

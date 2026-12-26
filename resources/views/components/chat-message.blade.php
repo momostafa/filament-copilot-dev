@@ -17,7 +17,6 @@
             } 
         }" class="min-w-0 max-w-[85%] rounded-2xl rounded-tr-md px-3.5 py-2.5 bg-primary-600 text-white">
             <p class="text-sm whitespace-pre-wrap wrap-break-word leading-relaxed">{{ $msg['content'] }}</p>
-            
             {{-- Source Reference Section --}}
             @php
                 $metadata = $msg['metadata'] ?? [];
@@ -31,23 +30,35 @@
                 <div class="mt-2 flex flex-wrap gap-1.5">
                     @foreach($sourceMentions as $mention)
                         @php
-                            // Handle both string and array/object formats for backward compatibility
                             $url = $mention['url'] ?? '';
-                            $mention = $mention['label'] ?? ($mention[0] ?? '');
-                            $mention = str_starts_with($mention, '@') ? substr($mention, 1) : $mention;
+                            $label = $mention['label'] ?? ($mention[0] ?? '');
+                            $isDirect = $mention['isDirectInsert'] ?? false;
+
+                            // Define classes here to avoid "Array to string conversion" errors in components
+                            $baseClasses = 'inline-flex items-center px-2 py-0.5 text-[10px] rounded border';
+                            $variantClass = $isDirect 
+                                ? 'bg-blue-100 text-blue-700 border-blue-200' 
+                                : 'bg-primary-100 text-primary-700 border-primary-200';
+                            $fullClasses = $baseClasses . ' ' . $variantClass;
                         @endphp
+
                         @if($url)
-                            <x-filament::link :href="$url" target="_blank" class="inline-flex items-center px-2 py-0.5 bg-primary-100 text-primary-700 text-[10px] rounded border border-primary-200">
-                                Source: {{ $mention }}
+                            <x-filament::link 
+                                :href="$url" 
+                                target="_blank" 
+                                :class="$fullClasses"
+                            >
+                                Source: {{ $label }}
                             </x-filament::link>
                         @else
-                            <span class="inline-flex items-center px-2 py-0.5 bg-primary-100 text-primary-700 text-[10px] rounded border border-primary-200">
-                                Source: {{ $mention }}
+                            <span class="{{ $fullClasses }}">
+                                Source: {{ $label }}
                             </span>
                         @endif
                     @endforeach
                 </div>
             @endif
+
 
             {{-- Footer Row for Copy Button --}}
             <div class="flex justify-end mt-3">

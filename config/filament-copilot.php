@@ -205,6 +205,11 @@ return [
     |--------------------------------------------------------------------------
     */
 
+    // 'quick_actions' => [
+    //     'Summarize this page' => 'Summarize what this page is about.',
+    //     'List all users'      => 'List all users in the system.',
+    // ],
+
     'quick_actions' => [],
 
     /*
@@ -218,6 +223,16 @@ return [
                         'Provide ONLY the final processed text as your response. '.
                         'Do not include any introductory remarks, conversational filler '.
                         "(such as 'Certainly', 'Here is...', etc.), or concluding statements.",
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tools
+    |--------------------------------------------------------------------------
+    | Enable or disable all Tool calling Default is false
+    |
+    */
+
+    'tools' => false,
 
     /*
     |--------------------------------------------------------------------------
